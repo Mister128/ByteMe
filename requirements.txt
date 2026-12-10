@@ -5,3 +5,4 @@ django-browser-reload>=1.18,<2
 numpy>=1.26,<2.3
 opencv-python>=4.10,<5
 ultralytics>=8.3,<9
+gunicorn

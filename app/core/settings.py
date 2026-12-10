@@ -33,6 +33,10 @@ INSTALLED_APPS = [
     # Project apps
     'cameras',
     'monitoring'
+
+    'cameras.apps.CamerasConfig',
+    'ml_detect.apps.MlDetectConfig',
+    'monitoring.apps.MonitoringConfig',
 ]
 
 TAILWIND_APP_NAME='theme'
@@ -83,16 +87,28 @@ DATABASES = {
 
 AUTH_PASSWORD_VALIDATORS = [
     {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
+        'NAME': (
+            'django.contrib.auth.password_validation'
+            '.UserAttributeSimilarityValidator'
+        ),
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'NAME': (
+            'django.contrib.auth.password_validation'
+            '.MinimumLengthValidator'
+        ),
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
+        'NAME': (
+            'django.contrib.auth.password_validation'
+            '.CommonPasswordValidator'
+        ),
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
+        'NAME': (
+            'django.contrib.auth.password_validation'
+            '.NumericPasswordValidator'
+        ),
     },
 ]
 
@@ -118,6 +134,9 @@ STATICFILES_DIRS = [
 ]
 STATIC_ROOT = 'staticfiles/'
 
+MEDIA_URL = 'media/'
+MEDIA_ROOT = 'media/'
+
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
@@ -126,6 +145,8 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 if DEBUG:
     INSTALLED_APPS += [

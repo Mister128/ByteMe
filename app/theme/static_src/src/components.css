@@ -133,13 +133,13 @@
         @apply transition-colors hover:border-brand;
     }
 
-    .references-preview {
+    .reference-preview {
         @apply flex aspect-video w-full max-w-2xl items-center;
         @apply justify-center overflow-hidden rounded-lg;
         @apply border border-outline bg-page text-muted;
     }
 
-    .references-preview img {
+    .reference-preview img {
         @apply h-full w-full object-contain;
     }
 

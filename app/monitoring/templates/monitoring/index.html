@@ -3,28 +3,117 @@
 {% block title %}Мониторинг | Traffic Light Lab{% endblock %}
 
 {% block content %}
-    <h1 class="text-2xl font-bold">Мониторинг</h1>
-    <p class="text-muted">
-        События системы компьютерного зрения
-    </p>
-
-    <div class="mt-6 space-y-2">
-        {% for event in events %}
-            <a href="{% url 'monitoring:detail' event.id %}"
-            class="event-card">
-
-                <span class="status status-{{ event.status|lower|slugify }} min-w-28">
-                    {{ event.status }}
-                </span>
-
-                <span class="flex-1">
-                    {{ event.description }}
-                </span>
-
-                <span class="text-muted">&rarr;</span>
-            </a>
-        {% empty %}
-            <p class="text-muted">Нет зарегистрированных событий</p>
-        {% endfor %}
+    <div class="page-heading">
+        <div>
+            <h1>Мониторинг</h1>
+            <p class="text-muted">Результаты анализа кадров и обнаруженные отклонения.</p>
+        </div>
+        <a href="{% url 'cameras:index' %}" class="btn-secondary">Перейти к камерам</a>
     </div>
+
+    <div class="stats-grid">
+        <div class="stat-card">
+            <span class="stat-label">Всего проверок</span>
+            <strong>{{ stats.total }}</strong>
+        </div>
+        <div class="stat-card stat-card-warning">
+            <span class="stat-label">Предупреждения</span>
+            <strong>{{ stats.warnings }}</strong>
+        </div>
+        <div class="stat-card stat-card-error">
+            <span class="stat-label">Ошибки</span>
+            <strong>{{ stats.errors }}</strong>
+        </div>
+        <div class="stat-card">
+            <span class="stat-label">Сбои обработки</span>
+            <strong>{{ stats.failed }}</strong>
+        </div>
+    </div>
+
+    <section class="content-section">
+        <form method="get" class="filter-bar">
+            <div class="form-field">
+                <label for="status-filter">Результат</label>
+                <select name="status" id="status-filter" class="form-control">
+                    <option value="">Все результаты</option>
+                    <option value="OK" {% if status_filter == "OK" %}selected{% endif %}>Норма</option>
+                    <option value="WARNING" {% if status_filter == "WARNING" %}selected{% endif %}>Предупреждение</option>
+                    <option value="ERROR" {% if status_filter == "ERROR" %}selected{% endif %}>Ошибка</option>
+                    <option value="FAILED" {% if status_filter == "FAILED" %}selected{% endif %}>Сбой обработки</option>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="camera-filter">ID камеры</label>
+                <input type="number" min="1" name="camera" id="camera-filter"
+                       class="form-control" value="{{ camera_filter }}" placeholder="Любая камера">
+            </div>
+            <button type="submit" class="btn-primary">Применить</button>
+            <a href="{% url 'monitoring:index' %}" class="btn-secondary">Сбросить</a>
+        </form>
+    </section>
+
+    <section class="content-section">
+        <div class="section-heading">
+            <h2>Последние проверки</h2>
+            <span class="small-muted">Показаны последние 100 записей</span>
+        </div>
+
+        {% if shots %}
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Время</th>
+                            <th>Камера</th>
+                            <th>Статус</th>
+                            <th>Результат</th>
+                            <th>Действие</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for shot in shots %}
+                            <tr>
+                                <td>{{ shot.created_at|date:"d.m.Y H:i:s" }}</td>
+                                <td>
+                                    <a class="text-link" href="{% url 'cameras:detail' shot.camera_id %}">
+                                        Камера №{{ shot.camera_id }}
+                                    </a>
+                                    <div class="small-muted">{{ shot.camera.address }}</div>
+                                </td>
+                                <td>
+                                    {% if shot.status == "failed" %}
+                                        <span class="status status-failed">Ошибка обработки</span>
+                                    {% elif shot.status == "processing" %}
+                                        <span class="status status-muted">В обработке</span>
+                                    {% elif shot.status == "new" %}
+                                        <span class="status status-muted">Новый</span>
+                                    {% else %}
+                                        <span class="status status-ok">Обработан</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if shot.result_code == "ERROR" %}
+                                        <span class="status status-error">Ошибка</span>
+                                    {% elif shot.result_code == "WARNING" %}
+                                        <span class="status status-warning">Предупреждение</span>
+                                    {% elif shot.result_code == "OK" %}
+                                        <span class="status status-ok">Норма</span>
+                                    {% else %}
+                                        <span class="status status-muted">—</span>
+                                    {% endif %}
+                                </td>
+                                <td><a href="{% url 'monitoring:detail' shot.pk %}" class="text-link">Открыть →</a></td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <h2>Проверок пока нет</h2>
+                <p>Добавьте камеру, сохраните эталонное изображение и загрузите новый кадр для анализа.</p>
+                <a href="{% url 'cameras:index' %}" class="btn-primary">Открыть камеры</a>
+            </div>
+        {% endif %}
+    </section>
 {% endblock %}

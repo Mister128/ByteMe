@@ -3,51 +3,63 @@
 {% block title %}Камеры | Traffic Light Lab{% endblock %}
 
 {% block content %}
-    <h1 class="text-2xl font-bold">Камеры</h1>
-    <p class="text-muted">
-        Подключённые камеры и эталонные изображения
-    </p>
+    <div class="page-heading">
+        <div>
+            <h1>Камеры</h1>
+            <p class="text-muted">Камеры наблюдения, эталонные кадры и последние результаты проверки.</p>
+        </div>
+        <a href="{% url 'cameras:create' %}" class="btn-primary">Добавить камеру</a>
+    </div>
 
-    <div class="camera-grid mt-6">
+    <div class="camera-grid">
         {% for camera in cameras %}
-            <a href="{% url 'cameras:detail' camera.id %}"
-               class="camera-card">
-
+            <a href="{% url 'cameras:detail' camera.pk %}" class="camera-card">
                 <div class="camera-preview">
                     {% if camera.reference_image %}
-                        <img src="{{ camera.reference_image.url }}"
-                             alt="Эталонное изображение"
-                             loading="lazy">
+                        <img src="{{ camera.reference_image.url }}" alt="Эталон камеры №{{ camera.pk }}" loading="lazy">
                     {% else %}
-                        <span>Нет изображения</span>
+                        <span class="preview-placeholder">Эталонное изображение не задано</span>
                     {% endif %}
                 </div>
 
                 <div class="camera-info">
-                    <h2 class="text-lg font-semibold">
-                        {{ camera.name }}
-                    </h2>
-                    <p class="text-sm text-muted">
-                        {{ camera.address }}
-                    </p>
+                    <div class="card-title-row">
+                        <h2>Камера №{{ camera.pk }}</h2>
+                        {% if camera.is_active %}
+                            <span class="status status-ok">Активна</span>
+                        {% else %}
+                            <span class="status status-muted">Отключена</span>
+                        {% endif %}
+                    </div>
+                    <p class="text-muted">{{ camera.address }}</p>
+                    <p class="camera-meta">{{ camera.get_type_display }} · {{ camera.traffic_lights.count }} светофоров в эталоне</p>
                 </div>
 
                 <div class="camera-footer">
-                    {% if camera.reference_image %}
-                        <span class="text-green-600">
-                            Эталон задан
-                        </span>
-                    {% else %}
-                        <span class="text-muted">
-                            Нет эталона
-                        </span>
-                    {% endif %}
-
-                    <span>&rarr;</span>
+                    <span>
+                        {% if not camera.reference_image %}
+                            <span class="status status-muted">Эталон не задан</span>
+                        {% elif camera.latest_shot.result_code == "ERROR" %}
+                            <span class="status status-error">Есть неисправности</span>
+                        {% elif camera.latest_shot.result_code == "WARNING" %}
+                            <span class="status status-warning">Есть предупреждения</span>
+                        {% elif camera.latest_shot.status == "failed" %}
+                            <span class="status status-failed">Ошибка обработки</span>
+                        {% elif camera.latest_shot %}
+                            <span class="status status-ok">Последняя проверка: {{ camera.latest_shot.get_result_code_display }}</span>
+                        {% else %}
+                            <span class="status status-muted">Проверок ещё не было</span>
+                        {% endif %}
+                    </span>
+                    <span aria-hidden="true">→</span>
                 </div>
             </a>
         {% empty %}
-            <p class="text-muted">Нет добавленных камер</p>
+            <div class="empty-state">
+                <h2>Камеры ещё не добавлены</h2>
+                <p>Добавьте первую камеру, чтобы загрузить эталонное изображение и начать мониторинг.</p>
+                <a href="{% url 'cameras:create' %}" class="btn-primary">Добавить камеру</a>
+            </div>
         {% endfor %}
     </div>
 {% endblock %}

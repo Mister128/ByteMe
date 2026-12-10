@@ -92,7 +92,7 @@ class Camera(models.Model):
         Важно:
         - используется camera.type как camera_type;
         - берутся только is_active=True объекты;
-        - в objects[].id передаётся id записи TrafficLight.
+        - в objects[].id передаётся номер объекта на эталонном изображении.
         """
         objects = []
 
@@ -105,13 +105,13 @@ class Camera(models.Model):
         for tl in traffic_lights:
             objects.append(
                 {
-                    "id": tl.id,
+                    "id": tl.number,
                     "number": tl.number,
                     "box": tl.box,
                     "polygon": tl.polygon,
                     "kind": tl.kind,
                     "mount": tl.mount,
-                    "tolerance_k": tl.tolerance_k,
+                    "k": tl.tolerance_k,
                     "conf": tl.conf,
                 }
             )

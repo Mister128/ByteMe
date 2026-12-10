@@ -5,6 +5,6 @@ from . import views
 app_name = "monitoring"
 
 urlpatterns = [
-    path('', views.index, name="index"),
-    path('<int:pk>/', views.detail, name="detail")
+    path("", views.index, name="index"),
+    path("<int:pk>/", views.detail, name="detail"),
 ]

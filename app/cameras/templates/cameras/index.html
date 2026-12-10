@@ -13,7 +13,10 @@
 
     <div class="camera-grid">
         {% for camera in cameras %}
-            <a href="{% url 'cameras:detail' camera.pk %}" class="camera-card">
+            <a href="{% url 'cameras:detail' camera.pk %}"
+               class="camera-card animate-enter"
+               style="--item-index: {{ forloop.counter0 }}">
+
                 <div class="camera-preview">
                     {% if camera.reference_image %}
                         <img src="{{ camera.reference_image.url }}" alt="Эталон камеры №{{ camera.pk }}" loading="lazy">

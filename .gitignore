@@ -21,3 +21,6 @@ staticfiles/
 
 # Model weights
 *.pt
+
+# Database
+*.sqlite3

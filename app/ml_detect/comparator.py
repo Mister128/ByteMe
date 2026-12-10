@@ -2,7 +2,7 @@
 
 API:
     compare(reference, annotation, frame, ...) -> CompareResult
-    draw_result(frame, result) -> BGR ndarray
+    draw_result(frame, result, annotation=None) -> BGR ndarray
 
 Коды и severity живут в CODES и меняются без правки логики.
 Модуль ничего не печатает и не пишет файлы.
@@ -10,6 +10,7 @@ API:
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import TypeAlias, TypedDict
 
 import cv2
@@ -20,8 +21,8 @@ from .detector import (load_image, detect, MODEL_PATH,
                        BGRImage, Box, Polygon, Detection, ImageSource)
 
 # ---- Типы данных модуля ----
-Mask: TypeAlias = NDArray[np.uint8]     # бинарная маска HxW, 0 или 255
-Shift: TypeAlias = tuple[float, float]  # (dx, dy) в пикселях
+Mask: TypeAlias = NDArray[np.uint8]
+Shift: TypeAlias = tuple[float, float]
 Thresholds: TypeAlias = dict[str, float]
 
 
@@ -37,39 +38,43 @@ class ReferenceObject(_RefRequired, total=False):
     k: float          # допуск подвеса
 
 
+class IgnoredZone(TypedDict):
+    """Отклонённый оператором кандидат: детекции в этой зоне гасятся."""
+    box: Box
+
+
 class Annotation(TypedDict, total=False):
     """Вся эталонная разметка камеры."""
     camera_type: str                  # "static" | "suspended"
     objects: list[ReferenceObject]
+    ignored: list[IgnoredZone]
 
 
 class Metrics(TypedDict, total=False):
-    """Численные признаки сравнения одного объекта."""
     dx: float
     dy: float
-    disp: float          # смещение в px после компенсации камеры
-    frac: float          # смещение в долях меньшей стороны корпуса
-    angle: float         # градусы
-    prop: float          # изменение пропорций, проценты
+    disp: float
+    frac: float
+    angle: float
+    prop: float
     iou: float
     iou_centered: float
     outside_ref: bool
     outside_tol: bool
+    crop_corr: float
 
 
 class ObjectResult(TypedDict):
-    """Вердикт по одному светофору."""
     id: int | str | None
     det_id: int | None
     code: str            # OK | WARNING | ERROR
-    subtype: str | None  # TILT, ROTATION, BROKEN, ...
+    subtype: str | None
     reason: str
     box: Box
     metrics: Metrics
 
 
 class CameraInfo(TypedDict):
-    """Что произошло с камерой целиком."""
     type: str
     shift: list[float] | None
     source: str | None   # "consensus" | "background" | None
@@ -78,8 +83,7 @@ class CameraInfo(TypedDict):
 
 
 class CompareResult(TypedDict):
-    """Полный выход compare. JSON-сериализуем."""
-    code: str                      # худший код по кадру
+    code: str
     camera: CameraInfo
     objects: list[ObjectResult]
 
@@ -90,6 +94,7 @@ CODES: dict[str, dict[str, str]] = {
     "TILT_MINOR":   {"code": "WARNING", "label": "Малый наклон"},
     "SHIFT_MINOR":  {"code": "WARNING", "label": "Небольшое смещение"},
     "CAMERA_SHIFT": {"code": "WARNING", "label": "Сдвиг камеры"},
+    "NOT_DETECTED": {"code": "WARNING", "label": "Не распознан моделью"},
     "TILT":         {"code": "ERROR",   "label": "Наклон"},
     "ROTATION":     {"code": "ERROR",   "label": "Разворот"},
     "BROKEN":       {"code": "ERROR",   "label": "Сломан, изменение формы"},
@@ -97,7 +102,6 @@ CODES: dict[str, dict[str, str]] = {
     "MOVED":        {"code": "ERROR",   "label": "Перемещён"},
     "NOT_FOUND":    {"code": "ERROR",   "label": "Не найден"},
     "NEW_OBJECT":   {"code": "ERROR",   "label": "Новый светофор"},
-    "NOT_DETECTED": {"code": "WARNING", "label": "Не распознан моделью"},
 }
 
 THRESHOLDS: Thresholds = {
@@ -113,8 +117,9 @@ THRESHOLDS: Thresholds = {
     "k_def": 0.5,
     "consensus": 0.70,
     "edge_eps": 2.0,
-    "match_min": 0.20,  # минимальная оценка связи эталон-детекция
-    "miss_sim": 0.85,  # похожесть области: выше = детектор промахнулся, не поломка
+    "match_min": 0.20,       # минимальная оценка связи эталон-детекция
+    "miss_sim": 0.85,        # корреляция области выше = промах детектора, не поломка
+    "ignore_margin": 24.0,   # px, запас игнор-зоны до оценки сдвига камеры
 }
 
 RANK: dict[str, int] = {"OK": 0, "WARNING": 1, "ERROR": 2}
@@ -153,7 +158,7 @@ def _mask_iou(a: Mask, b: Mask) -> float:
 
 
 def _angle_aspect(mask: Mask) -> tuple[float, float]:
-    """(угол главной оси в градусах 0..180, отношение длинной стороны к короткой)."""
+    """(угол главной оси 0..180, отношение длинной стороны к короткой)."""
     pts = cv2.findNonZero(mask)
     if pts is None or len(pts) < 30:
         return 0.0, 1.0
@@ -238,7 +243,7 @@ def _consensus(pairs: list[tuple[ReferenceObject, Detection, int]],
 
 def _match(refs: list[ReferenceObject], dets: list[Detection], thr: Thresholds
            ) -> tuple[list[tuple[ReferenceObject, Detection, int]], set[int]]:
-    """Сопоставление по лучшим парам всего кадра, а не по порядку эталонов."""
+    """Глобальное сопоставление: сильные пары всего кадра занимают детекции первыми."""
     cands = []
     for ri, r in enumerate(refs):
         rc = _center(r["box"])
@@ -258,20 +263,25 @@ def _match(refs: list[ReferenceObject], dets: list[Detection], thr: Thresholds
             if score < thr["match_min"]:
                 continue
             cands.append((score, ri, di))
-
-    cands.sort(key=lambda c: -c[0])          # сильные пары занимают детекции первыми
-    used_r, used_d, pairs = set(), set(), []
+    cands.sort(key=lambda c: -c[0])
+    used_r: set[int] = set()
+    used_d: set[int] = set()
+    pairs: list[tuple[ReferenceObject, Detection, int]] = []
     for score, ri, di in cands:
         if ri in used_r or di in used_d:
             continue
         used_r.add(ri)
         used_d.add(di)
         pairs.append((refs[ri], dets[di], di))
-    pairs.sort(key=lambda p: p[0]["box"][0])  # стабильный порядок вывода слева направо
+    pairs.sort(key=lambda p: p[0]["box"][0])
     return pairs, used_d
 
 
-def _reconcile(refs, dets, pairs, used, thr, shift):
+def _reconcile(refs: list[ReferenceObject], dets: list[Detection],
+               pairs: list[tuple[ReferenceObject, Detection, int]],
+               used: set[int], thr: Thresholds, shift: Shift,
+               shape: tuple[int, ...]
+               ) -> tuple[list[tuple[ReferenceObject, Detection, int]], set[int]]:
     """NOT_FOUND + NEW_OBJECT рядом и с похожей формой = один переместившийся объект."""
     matched_r = {id(r) for r, _, _ in pairs}
     unmatched_r = [r for r in refs if id(r) not in matched_r]
@@ -279,21 +289,20 @@ def _reconcile(refs, dets, pairs, used, thr, shift):
     for r in unmatched_r:
         rc = _center(r["box"])
         diag = math.hypot(r["box"][2] - r["box"][0], r["box"][3] - r["box"][1])
-        best, best_score = None, -1
+        best, best_score = None, -1.0
         for i, d in unmatched_d:
             dc = _center(d["box"])
-            # расстояние после компенсации сдвига камеры
             dist = math.hypot(dc[0] - shift[0] - rc[0], dc[1] - shift[1] - rc[1])
             if dist > 3.0 * diag:
                 continue
-            # похожесть формы: IoU после центровки + близость пропорций
-            rm, dm = _mask(r, (10000, 10000)), _mask(d, (10000, 10000))
+            rm, dm = _mask(r, shape), _mask(d, shape)
             dm_c = _shift_mask(dm, round(rc[0] - dc[0]), round(rc[1] - dc[1]))
             iou_c = _mask_iou(rm, dm_c)
-            rw = r["box"][2] - r["box"][0]; rh = r["box"][3] - r["box"][1]
-            dw = d["box"][2] - d["box"][0]; dh = d["box"][3] - d["box"][1]
-            asp_sim = 1.0 - abs(rw / max(rh, 1) - dw / max(dh, 1)) / max(rw / max(rh, 1), dw / max(dh, 1), 1e-6)
-            score = iou_c + 0.5 * asp_sim + math.exp(-dist / max(1, diag))
+            rw, rh = r["box"][2] - r["box"][0], r["box"][3] - r["box"][1]
+            dw, dh = d["box"][2] - d["box"][0], d["box"][3] - d["box"][1]
+            asp_r, asp_d = rw / max(rh, 1), dw / max(dh, 1)
+            asp_sim = 1.0 - abs(asp_r - asp_d) / max(asp_r, asp_d, 1e-6)
+            score = iou_c + 0.5 * asp_sim + math.exp(-dist / max(1.0, diag))
             if score > best_score:
                 best, best_score = (i, d), score
         if best is not None and best_score > 0.8:
@@ -302,6 +311,20 @@ def _reconcile(refs, dets, pairs, used, thr, shift):
             pairs.append((r, d, i))
             unmatched_d = [(j, dd) for j, dd in unmatched_d if j != i]
     return pairs, used
+
+
+def _ignored_hit(det: Detection, ignored: list[IgnoredZone],
+                 shift: Shift, margin: float) -> bool:
+    """Детекция попадает в зону, которую оператор отклонил на эталоне."""
+    cx, cy = _center(det["box"])
+    for z in ignored:
+        b = z["box"]
+        x1, y1 = b[0] + shift[0], b[1] + shift[1]
+        x2, y2 = b[2] + shift[0], b[3] + shift[1]
+        m = margin + 0.5 * min(x2 - x1, y2 - y1)
+        if x1 - m <= cx <= x2 + m and y1 - m <= cy <= y2 + m:
+            return True
+    return False
 
 
 def _not_found_reason(r: ReferenceObject, dets: list[Detection], frame: BGRImage) -> str:
@@ -411,7 +434,7 @@ def compare(reference: ImageSource, annotation: Annotation, frame: ImageSource, 
     """Сравнивает эталон и текущий кадр одной камеры.
 
     reference: картинка эталона, нужна для выравнивания по фону.
-    annotation: разметка из базы Программы 1.
+    annotation: разметка из базы Программы 1, включая ignored.
     frame: текущий кадр той же камеры.
     """
     thr = dict(THRESHOLDS)
@@ -421,9 +444,14 @@ def compare(reference: ImageSource, annotation: Annotation, frame: ImageSource, 
     if cur.shape[:2] != ref.shape[:2]:
         cur = cv2.resize(cur, (ref.shape[1], ref.shape[0]))
     refs = annotation.get("objects", [])
+    ignored = annotation.get("ignored", [])
     ctype = camera_type or annotation.get("camera_type", "static")
 
     dets = detect(cur, model_path=model_path, conf=conf, imgsz=imgsz) if refs else []
+    # игнор-зоны, первый проход с запасом: сдвиг камеры ещё не оценён
+    if ignored:
+        dets = [d for d in dets
+                if not _ignored_hit(d, ignored, (0.0, 0.0), thr["ignore_margin"])]
     pairs, used = _match(refs, dets, thr)
 
     shift = _consensus(pairs, thr)
@@ -432,7 +460,15 @@ def compare(reference: ImageSource, annotation: Annotation, frame: ImageSource, 
         shift = _bg_shift(ref, cur, [r["box"] for r in refs] + [d["box"] for d in dets])
         source = "background" if shift is not None else None
     sh = shift if shift is not None else (0.0, 0.0)
-    pairs, used = _reconcile(refs, dets, pairs, used, thr, sh)
+
+    # сдвиг известен: точная фильтрация игнор-зон, повторный матч если что-то убрали
+    if ignored and shift is not None:
+        kept = [d for d in dets if not _ignored_hit(d, ignored, sh, thr["edge_eps"])]
+        if len(kept) != len(dets):
+            dets = kept
+            pairs, used = _match(refs, dets, thr)
+
+    pairs, used = _reconcile(refs, dets, pairs, used, thr, sh, cur.shape)
 
     cam_sub, cam_code = None, "OK"
     if shift is not None and ctype == "static":
@@ -471,6 +507,16 @@ def compare(reference: ImageSource, annotation: Annotation, frame: ImageSource, 
                         "reason": "детекция не сопоставлена с эталоном",
                         "box": d["box"], "metrics": {}})
 
+    def _order(o: ObjectResult) -> tuple[int, float]:
+        oid = o["id"]
+        if oid is None:
+            return (1, 0.0)          # новые объекты в конец
+        try:
+            return (0, float(oid))
+        except (TypeError, ValueError):
+            return (0, 0.0)
+
+    objects.sort(key=_order)
     worst = max(["OK", cam_code] + [o["code"] for o in objects],
                 key=lambda c: RANK.get(c, 0))
     return {"code": worst,
@@ -480,20 +526,18 @@ def compare(reference: ImageSource, annotation: Annotation, frame: ImageSource, 
             "objects": objects}
 
 
-def draw_result(frame, result, annotation=None):
+def draw_result(frame: ImageSource, result: CompareResult,
+                annotation: Annotation | None = None) -> BGRImage:
     """Рисует разметку с кодами. Для подвесных объектов рисует рамку допуска."""
     img = load_image(frame).copy()
-    # карта допусков из аннотации, если передана
-    tol_map = {}
+    tol_map: dict[int | str, list[float]] = {}
     if annotation:
         for o in annotation.get("objects", []):
             if o.get("mount") == "susp":
-                k = o.get("k", THRESHOLDS["k_def"])
-                tol_map[o.get("id")] = _tol_box(o["box"], k)
+                tol_map[o.get("id")] = _tol_box(o["box"], o.get("k", THRESHOLDS["k_def"]))
     for o in result["objects"]:
         col = SEV_COLOR.get(o["code"], (200, 200, 200))
         x1, y1, x2, y2 = map(int, o["box"])
-        # вторая рамка допуска для подвесного
         tb = tol_map.get(o.get("id"))
         if tb:
             tx1, ty1, tx2, ty2 = map(int, tb)

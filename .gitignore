@@ -17,6 +17,7 @@ venv/
 datasets/
 runs/
 outputs/
+staticfiles/
 
 # Model weights
 *.pt

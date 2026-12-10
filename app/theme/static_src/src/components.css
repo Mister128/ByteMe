@@ -33,4 +33,67 @@
         @apply rounded-lg bg-brand px-4 py-2 font-medium text-white;
         @apply transition-opacity hover:opacity-90;
     }
+
+    .header-actions {
+        @apply flex flex-wrap items-center gap-4;
+    }
+
+    .theme-controls {
+        @apply flex items-center gap-2 border-l border-white/30 pl-4;
+    }
+
+    .theme-button {
+        @apply flex size-9 cursor-pointer items-center justify-center;
+        @apply rounded-lg text-lg transition-colors hover:bg-white/15;
+    }
+
+    .theme-icon-sun {
+        @apply hidden;
+    }
+
+    [data-theme="dark"] .theme-icon-moon {
+        @apply hidden;
+    }
+
+    [data-theme="dark"] .theme-icon-sun {
+        @apply block;
+    }
+
+    .status {
+        @apply inline-flex items-center gap-2 text-sm font-semibold;
+    }
+
+    .status::before {
+        @apply size-2 rounded-full bg-current;
+        content: "";
+    }
+
+    .status-err {
+        @apply text-red-600;
+    }
+
+    .status-not-found {
+        @apply text-slate-500;
+    }
+
+    .status-alert {
+        @apply text-orange-600;
+    }
+
+    .status-warning {
+        @apply text-yellow-600;
+    }
+
+    .event-table {
+        @apply w-full overflow-hidden rounded-xl border border-outline bg-surface;
+    }
+
+    .event-table th,
+    .event-table td {
+        @apply border-b border-outline px-5 py-4 text-left;
+    }
+
+    .event-table th {
+        @apply bg-page text-sm font-medium text-muted;
+    }
 }

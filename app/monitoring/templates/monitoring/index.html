@@ -1,15 +1,39 @@
 {% extends "base.html" %}
 
+{% block title %}Мониторинг | Traffic Light Lab{% endblock %}
+
 {% block content %}
     <h1 class="text-2xl font-bold">Мониторинг</h1>
     <p class="text-muted">
-        Состояние транспортной инфраструктуры
+        События системы компьютерного зрения
     </p>
 
-    <div class="mt-6 grid gap-4">
-        <div class="card">
-            <h2 class="font-semibold">Камеры</h2>
-            <p class="text-muted">Подключённые устройства</p>
-        </div>
+    <div class="mt-6 overflow-x-auto">
+        <table class="event-table">
+            <thead>
+                <tr>
+                    <th>Статус</th>
+                    <th>Описание</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for event in events %}
+                    <tr>
+                        <td>
+                            <span class="status status-{{ event.status|lower|slugify }}">
+                                {{ event.status }}
+                            </span>
+                        </td>
+                        <td>{{ event.description }}</td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="2" class="text-muted">
+                            Нет зарегистрированных событий
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 {% endblock %}

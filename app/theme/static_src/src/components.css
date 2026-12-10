@@ -31,7 +31,8 @@
 
     .btn-primary {
         @apply rounded-lg bg-brand px-4 py-2 font-medium text-white;
-        @apply transition-opacity hover:opacity-90;
+        @apply transition-all duration-300;
+        @apply hover:brightness-110 active:scale-95;
         @apply disabled:cursor-not-allowed disabled:opacity-50;
     }
 
@@ -46,6 +47,14 @@
     .theme-button {
         @apply flex size-9 cursor-pointer items-center justify-center;
         @apply rounded-lg text-lg transition-colors hover:bg-white/15;
+    }
+
+    .theme-button svg {
+        @apply transition-transform duration-300 ease-out;
+    }
+
+    .theme-button:hover svg {
+        @apply rotate-12 scale-110;
     }
 
     .theme-icon-sun {
@@ -130,7 +139,8 @@
     .event-card {
         @apply flex items-center gap-4 rounded-lg border;
         @apply border-outline bg-surface px-5 py-4;
-        @apply transition-colors hover:border-brand;
+        @apply transition-all duration-200 ease-out;
+        @apply disabled:cursor-not-allowed disabled:opacity-50;
     }
 
     .references-preview {
@@ -149,5 +159,23 @@
         @apply file:bg-page file:px-4 file:py-2;
         @apply file:font-medium file:text-content;
         @apply file:cursor-pointer;
+    }
+
+    body,
+    .site-header,
+    .card,
+    .camera-card,
+    .event-card,
+    .reference-preview {
+        transition-property:
+            background-color,
+            border-color,
+            color,
+            box-shadow,
+            transform,
+            translate;
+
+        transition-duration: 250ms;
+        transition-timing-function: ease-out;
     }
 }

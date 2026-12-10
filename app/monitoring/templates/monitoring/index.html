@@ -11,7 +11,8 @@
     <div class="mt-6 space-y-2">
         {% for event in events %}
             <a href="{% url 'monitoring:detail' event.id %}"
-            class="event-card">
+            class="event-card animate-enter"
+            style="--item-index: {{ forloop.counter0 }}">
 
                 <span class="status status-{{ event.status|lower|slugify }} min-w-28">
                     {{ event.status }}

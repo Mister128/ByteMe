@@ -1,43 +1,194 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}{{ camera.name }} | Traffic Light Lab{% endblock %}
+{% block title %}Камера №{{ camera.pk }} | Traffic Light Lab{% endblock %}
 
 {% block content %}
-    <a href="{% url 'cameras:index' %}"
-       class="text-sm text-muted hover:text-content">
-        &larr; Все камеры
-    </a>
+    <a href="{% url 'cameras:index' %}" class="back-link">← Все камеры</a>
 
-    <h1 class="mt-4 text-2xl font-bold">
-        {{ camera.name }}
-    </h1>
-    <p class="text-muted">{{ camera.address }}</p>
+    <div class="page-heading camera-heading">
+        <div>
+            <h1>Камера №{{ camera.pk }}</h1>
+            <p class="text-muted">{{ camera.address }}</p>
+            <div class="inline-meta">
+                <span class="pill">{{ camera.get_type_display }}</span>
+                {% if camera.is_active %}
+                    <span class="status status-ok">Активна</span>
+                {% else %}
+                    <span class="status status-muted">Отключена</span>
+                {% endif %}
+                {% if has_reference %}
+                    <span class="status status-ok">Эталон сохранён</span>
+                {% else %}
+                    <span class="status status-warning">Требуется эталон</span>
+                {% endif %}
+            </div>
+        </div>
+        <a href="{% url 'cameras:edit' camera.pk %}" class="btn-secondary">Настройки камеры</a>
+    </div>
 
-    <section class="card mt-6 max-w-3xl">
-        <h2 class="mb-4 text-lg font-semibold">
-            Эталонное изображение
-        </h2>
-
-        <div class="reference-preview">
-            <img id="reference-preview"
-                 alt="Эталонное изображение"
-                 class="hidden">
-
-            <span id="reference-placeholder">
-                Изображение не выбрано
-            </span>
+    <section class="content-section">
+        <div class="section-heading">
+            <div>
+                <h2>Эталонное изображение</h2>
+                <p class="text-muted">Загрузите первый кадр. Найденные светофоры можно проверить и настроить до сохранения эталона.</p>
+            </div>
+            {% if camera.reference_created_at %}
+                <span class="small-muted">Сохранён: {{ camera.reference_created_at|date:"d.m.Y H:i" }}</span>
+            {% endif %}
         </div>
 
-        <div class="mt-4 flex flex-wrap items-center gap-4">
-            <input type="file"
-                   id="reference-input"
-                   accept="image/*">
+        {% if camera.reference_image %}
+            <div class="saved-reference">
+                <img src="{{ camera.reference_image.url }}" alt="Текущий эталон камеры №{{ camera.pk }}">
+            </div>
+        {% endif %}
 
-            <button type="button" class="btn-primary" disabled>
-                Сохранить эталон
-            </button>
+        <div id="reference-workflow"
+             data-detect-url="{% url 'cameras:detect_reference' camera.pk %}"
+             data-save-url="{% url 'cameras:save_reference' camera.pk %}">
+            {% csrf_token %}
+            <div class="workflow-controls">
+                <div class="form-field file-field">
+                    <label for="reference-input">Новое эталонное изображение</label>
+                    <input type="file" id="reference-input" accept="image/jpeg,image/png,image/webp">
+                    <p class="field-help">Поддерживаются JPG, PNG и WebP. Ограничения размера и разрешения задаются настройками сервера.</p>
+                </div>
+                <div class="form-field camera-type-field">
+                    <label for="camera-type">Тип камеры</label>
+                    <select id="camera-type" class="form-control">
+                        <option value="static" {% if camera.type == "static" %}selected{% endif %}>Стационарная</option>
+                        <option value="suspended" {% if camera.type == "suspended" %}selected{% endif %}>Подвесная</option>
+                    </select>
+                </div>
+                <button type="button" id="detect-reference" class="btn-primary">Найти светофоры</button>
+            </div>
+
+            <p id="reference-error" class="inline-error" role="alert" hidden></p>
+            <p id="reference-progress" class="inline-progress" role="status" hidden>Выполняется распознавание. Это может занять некоторое время.</p>
+
+            <div id="detection-panel" class="detection-panel" hidden>
+                <div class="section-heading">
+                    <div>
+                        <h3>Результат распознавания</h3>
+                        <p class="text-muted">Оставьте отмеченными объекты, которые должны контролироваться. Для подвесных светофоров выберите тип крепления «Подвес».</p>
+                    </div>
+                    <span id="detection-count" class="pill"></span>
+                </div>
+
+                <div class="detected-image-wrap">
+                    <img id="detected-preview" alt="Результат обнаружения светофоров">
+                </div>
+
+                <div id="detection-list" class="detection-list"></div>
+
+                <div class="form-actions">
+                    <button type="button" id="save-reference" class="btn-primary">Сохранить эталон и разметку</button>
+                    <button type="button" id="cancel-detection" class="btn-secondary">Отменить</button>
+                </div>
+            </div>
         </div>
+    </section>
+
+    <section class="content-section">
+        <div class="section-heading">
+            <div>
+                <h2>Проверить новый кадр</h2>
+                <p class="text-muted">Загрузите новое изображение с этой камеры. Оно будет сравнено с сохранённым эталоном.</p>
+            </div>
+        </div>
+
+        {% if has_reference and traffic_lights %}
+            <form method="post" action="{% url 'cameras:upload_shot' camera.pk %}" enctype="multipart/form-data" class="upload-shot-form">
+                {% csrf_token %}
+                <div class="form-field">
+                    <label for="shot-input">Изображение для проверки</label>
+                    <input type="file" id="shot-input" name="image" accept="image/jpeg,image/png,image/webp" required>
+                </div>
+                <button type="submit" class="btn-primary">Запустить проверку</button>
+            </form>
+        {% else %}
+            <div class="notice notice-warning">
+                Чтобы проверять новые кадры, сначала сохраните эталон и выберите на нём хотя бы один светофор.
+            </div>
+        {% endif %}
+    </section>
+
+    <section class="content-section">
+        <div class="section-heading">
+            <div>
+                <h2>Светофоры в эталоне</h2>
+                <p class="text-muted">Сохранённые объекты, которые участвуют в сравнении.</p>
+            </div>
+            <span class="pill">{{ traffic_lights|length }} объектов</span>
+        </div>
+
+        {% if traffic_lights %}
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>№</th>
+                            <th>Тип</th>
+                            <th>Крепление</th>
+                            <th>Допуск качания</th>
+                            <th>Уверенность</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for light in traffic_lights %}
+                            <tr>
+                                <td>#{{ light.number }}</td>
+                                <td>{{ light.get_kind_display }}</td>
+                                <td>{{ light.get_mount_display }}</td>
+                                <td>{% if light.mount == "susp" %}{{ light.tolerance_k }}{% else %}—{% endif %}</td>
+                                <td>{% if light.conf != None %}{{ light.conf|floatformat:2 }}{% else %}—{% endif %}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty-state compact">
+                <p>Светофоры ещё не добавлены. Выполните распознавание эталонного изображения.</p>
+            </div>
+        {% endif %}
+    </section>
+
+    <section class="content-section">
+        <div class="section-heading">
+            <div>
+                <h2>Последние проверки</h2>
+                <p class="text-muted">История загруженных кадров этой камеры.</p>
+            </div>
+            <a href="{% url 'monitoring:index' %}?camera={{ camera.pk }}" class="text-link">Вся история →</a>
+        </div>
+
+        {% if last_shots %}
+            <div class="shot-list">
+                {% for shot in last_shots %}
+                    <a href="{% url 'monitoring:detail' shot.pk %}" class="shot-row">
+                        <span class="shot-date">{{ shot.created_at|date:"d.m.Y H:i" }}</span>
+                        {% if shot.status == "failed" %}
+                            <span class="status status-failed">Ошибка обработки</span>
+                        {% elif shot.status == "processing" %}
+                            <span class="status status-muted">В обработке</span>
+                        {% elif shot.result_code == "ERROR" %}
+                            <span class="status status-error">Ошибка обнаружена</span>
+                        {% elif shot.result_code == "WARNING" %}
+                            <span class="status status-warning">Предупреждение</span>
+                        {% else %}
+                            <span class="status status-ok">Норма</span>
+                        {% endif %}
+                        <span class="text-link">Подробнее →</span>
+                    </a>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-state compact">
+                <p>Проверок пока нет. Загрузите новый кадр, чтобы начать историю мониторинга.</p>
+            </div>
+        {% endif %}
     </section>
 {% endblock %}
 

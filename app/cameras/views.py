@@ -1,44 +1,417 @@
-from django.http import Http404
-from django.shortcuts import render
+import base64
+import json
+import logging
+import uuid
+from pathlib import Path
+
+import cv2
+from django.conf import settings
+from django.contrib import messages
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.db import transaction
+from django.db.models import Prefetch
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from ml_detect.comparator import compare, draw_result
+from ml_detect.detector import detect_reference, load_image, to_jpeg
+from monitoring.models import Shot
+
+from .forms import CameraForm
+from .models import Camera, TrafficLight
+
+logger = logging.getLogger(__name__)
 
 
-CAMERAS = [
-    {
-        "id": 1,
-        "name": "Камера № 01",
-        "address": "Перекрёсток № 1",
-        "reference_image": None,
-    },
-    {
-        "id": 2,
-        "name": "Камера № 02",
-        "address": "Перекрёсток № 2",
-        "reference_image": None,
-    },
-    {
-        "id": 3,
-        "name": "Камера № 03",
-        "address": "Перекрёсток № 3",
-        "reference_image": None,
-    },
-]
+def _drafts(request):
+    return request.session.get("camera_reference_drafts", {})
+
+
+def _draft_key(camera_id):
+    return str(camera_id)
+
+
+def _clear_reference_draft(request, camera_id):
+    drafts = _drafts(request)
+    draft = drafts.pop(_draft_key(camera_id), None)
+    if draft and draft.get("path") and default_storage.exists(draft["path"]):
+        default_storage.delete(draft["path"])
+    request.session["camera_reference_drafts"] = drafts
+    request.session.modified = True
+
+
+def _read_image_upload(upload):
+    if upload.size > settings.TL_MAX_UPLOAD_BYTES:
+        raise ValueError(
+            f"Файл слишком большой. Максимальный размер: "
+            f"{settings.TL_MAX_UPLOAD_BYTES // (1024 * 1024)} МБ."
+        )
+
+    data = upload.read()
+    upload.seek(0)
+    image = load_image(data)
+    height, width = image.shape[:2]
+
+    if width < 64 or height < 64:
+        raise ValueError("Изображение слишком маленькое для анализа.")
+    if max(width, height) > settings.TL_MAX_IMAGE_DIMENSION:
+        raise ValueError(
+            f"Размер изображения превышает допустимые "
+            f"{settings.TL_MAX_IMAGE_DIMENSION} пикселей по стороне."
+        )
+
+    return data, image
+
+
+def _store_reference_draft(request, camera, upload, image_bytes, detections):
+    _clear_reference_draft(request, camera.pk)
+
+    extension = Path(upload.name).suffix.lower()
+    if extension not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
+        extension = ".jpg"
+
+    path = default_storage.save(
+        f"camera_reference_drafts/{camera.pk}/{uuid.uuid4().hex}{extension}",
+        ContentFile(image_bytes),
+    )
+
+    drafts = _drafts(request)
+    drafts[_draft_key(camera.pk)] = {
+        "path": path,
+        "detections": detections,
+        "created_at": timezone.now().isoformat(),
+    }
+    request.session["camera_reference_drafts"] = drafts
+    request.session.modified = True
+
+
+def _kind_for_detection(name):
+    normalized = str(name).lower()
+    if "ped" in normalized or "пешеход" in normalized:
+        return TrafficLight.Kind.PEDESTRIAN
+    return TrafficLight.Kind.CAR
 
 
 def index(request):
-    return render(request, "cameras/index.html", {
-        "cameras": CAMERAS,
+    cameras = Camera.objects.prefetch_related(
+        "traffic_lights",
+        Prefetch(
+            "shots",
+            queryset=Shot.objects.order_by("-created_at")[:1],
+            to_attr="recent_shots",
+        ),
+    )
+
+    for camera in cameras:
+        camera.latest_shot = camera.recent_shots[0] if camera.recent_shots else None
+
+    return render(request, "cameras/index.html", {"cameras": cameras})
+
+
+def create(request):
+    form = CameraForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        camera = form.save()
+        messages.success(request, "Камера добавлена.")
+        return redirect("cameras:detail", pk=camera.pk)
+
+    return render(request, "cameras/form.html", {
+        "form": form,
+        "page_title": "Добавить камеру",
+        "submit_label": "Добавить камеру",
+    })
+
+
+def edit(request, pk):
+    camera = get_object_or_404(Camera, pk=pk)
+    form = CameraForm(request.POST or None, instance=camera)
+
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Настройки камеры сохранены.")
+        return redirect("cameras:detail", pk=camera.pk)
+
+    return render(request, "cameras/form.html", {
+        "form": form,
+        "camera": camera,
+        "page_title": f"Настройки камеры №{camera.pk}",
+        "submit_label": "Сохранить изменения",
     })
 
 
 def detail(request, pk):
-    camera = next(
-        (camera for camera in CAMERAS if camera["id"] == pk),
-        None,
+    camera = get_object_or_404(
+        Camera.objects.prefetch_related("traffic_lights"),
+        pk=pk,
     )
-
-    if camera is None:
-        raise Http404("Camera not found")
-
     return render(request, "cameras/detail.html", {
         "camera": camera,
+        "traffic_lights": camera.traffic_lights.filter(is_active=True),
+        "last_shots": camera.shots.order_by("-created_at")[:8],
+        "has_reference": bool(camera.reference_image),
     })
+
+
+@require_POST
+def detect_reference_view(request, pk):
+    """Распознаёт светофоры на загруженном эталонном кадре."""
+    camera = get_object_or_404(Camera, pk=pk)
+    upload = request.FILES.get("image")
+
+    if upload is None:
+        return JsonResponse({"error": "Выберите изображение."}, status=400)
+
+    try:
+        _clear_reference_draft(request, camera.pk)
+        image_bytes, image = _read_image_upload(upload)
+        annotated, detections = detect_reference(
+            image,
+            model_path=settings.TL_MODEL_PATH,
+            conf=settings.TL_MODEL_CONF,
+            imgsz=settings.TL_MODEL_IMGSZ,
+        )
+
+        if not detections:
+            return JsonResponse({
+                "error": (
+                    "На изображении не обнаружены светофоры. "
+                    "Попробуйте другой кадр или проверьте качество изображения."
+                )
+            }, status=422)
+
+        _store_reference_draft(
+            request, camera, upload, image_bytes, detections
+        )
+
+        return JsonResponse({
+            "detections": detections,
+            "image_base64": base64.b64encode(to_jpeg(annotated)).decode("ascii"),
+        })
+
+    except FileNotFoundError as exc:
+        return JsonResponse({"error": str(exc)}, status=503)
+    except ModuleNotFoundError as exc:
+        logger.exception("Не установлена зависимость модели компьютерного зрения")
+        return JsonResponse({
+            "error": (
+                "Не установлен модуль компьютерного зрения. "
+                "Установите зависимости из requirements.txt."
+            )
+        }, status=503)
+    except (TypeError, ValueError) as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except Exception:
+        logger.exception("Ошибка распознавания эталонного кадра камеры %s", pk)
+        return JsonResponse({
+            "error": "Не удалось обработать изображение. Подробности находятся в журнале сервера."
+        }, status=500)
+
+
+@require_POST
+def save_reference_view(request, pk):
+    """Сохраняет подтверждённый эталон и выбранные светофоры."""
+    camera = get_object_or_404(Camera, pk=pk)
+    draft = _drafts(request).get(_draft_key(camera.pk))
+    draft_path = draft.get("path") if isinstance(draft, dict) else None
+
+    if not draft_path or not default_storage.exists(draft_path):
+        return JsonResponse({
+            "error": "Черновик эталона не найден. Загрузите изображение и выполните распознавание заново."
+        }, status=410)
+
+    try:
+        selections = json.loads(request.POST.get("selected_objects", "[]"))
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Некорректный список выбранных светофоров."}, status=400)
+
+    if not isinstance(selections, list) or not selections:
+        return JsonResponse({
+            "error": "Выберите хотя бы один светофор для эталона."
+        }, status=400)
+
+    detections = {
+        int(item["id"]): item
+        for item in draft.get("detections", [])
+        if isinstance(item, dict) and "id" in item
+    }
+
+    selected_lights = []
+    seen_ids = set()
+
+    for item in selections:
+        if not isinstance(item, dict):
+            return JsonResponse({"error": "Некорректная запись светофора."}, status=400)
+
+        try:
+            detection_id = int(item.get("id"))
+        except (TypeError, ValueError):
+            return JsonResponse({"error": "Некорректный номер светофора."}, status=400)
+
+        if detection_id in seen_ids or detection_id not in detections:
+            return JsonResponse({
+                "error": "Список содержит повторный или неизвестный объект."
+            }, status=400)
+        seen_ids.add(detection_id)
+
+        mount = item.get("mount", TrafficLight.Mount.POLE)
+        if mount not in TrafficLight.Mount.values:
+            return JsonResponse({"error": "Неизвестный тип крепления светофора."}, status=400)
+
+        try:
+            tolerance = float(item.get("tolerance_k", 0.5))
+        except (TypeError, ValueError):
+            return JsonResponse({"error": "Некорректный допуск качания."}, status=400)
+
+        if mount == TrafficLight.Mount.SUSP and not 0.05 <= tolerance <= 2.0:
+            return JsonResponse({
+                "error": "Допуск качания должен находиться в диапазоне от 0.05 до 2.0."
+            }, status=400)
+
+        detection = detections[detection_id]
+        selected_lights.append(TrafficLight(
+            camera=camera,
+            number=detection_id,
+            box=detection["box"],
+            polygon=detection.get("polygon"),
+            kind=_kind_for_detection(detection.get("name", "")),
+            mount=mount,
+            tolerance_k=tolerance if mount == TrafficLight.Mount.SUSP else 0.5,
+            conf=detection.get("conf"),
+        ))
+
+    camera_type = request.POST.get("camera_type", camera.type)
+    if camera_type not in Camera.CameraType.values:
+        return JsonResponse({"error": "Неизвестный тип камеры."}, status=400)
+
+    with default_storage.open(draft_path, "rb") as draft_file:
+        reference_bytes = draft_file.read()
+
+    old_reference_name = camera.reference_image.name if camera.reference_image else None
+    extension = Path(draft_path).suffix or ".jpg"
+    camera.reference_image.save(
+        f"camera-{camera.pk}-reference{extension}",
+        ContentFile(reference_bytes),
+        save=False,
+    )
+    new_reference_name = camera.reference_image.name
+
+    try:
+        with transaction.atomic():
+            camera.type = camera_type
+            camera.reference_created_at = timezone.now()
+            camera.save(update_fields=(
+                "type",
+                "reference_image",
+                "reference_created_at",
+            ))
+            camera.traffic_lights.all().delete()
+            TrafficLight.objects.bulk_create(selected_lights)
+    except Exception:
+        if new_reference_name:
+            default_storage.delete(new_reference_name)
+        raise
+
+    if old_reference_name and old_reference_name != new_reference_name:
+        default_storage.delete(old_reference_name)
+
+    _clear_reference_draft(request, camera.pk)
+
+    return JsonResponse({
+        "ok": True,
+        "redirect_url": reverse("cameras:detail", kwargs={"pk": camera.pk}),
+        "selected_count": len(selected_lights),
+    })
+
+
+@require_POST
+def upload_shot_view(request, pk):
+    """Сохраняет новый кадр, сравнивает его с эталоном и пишет результат в историю."""
+    camera = get_object_or_404(Camera, pk=pk)
+    upload = request.FILES.get("image")
+
+    if upload is None:
+        messages.error(request, "Выберите изображение для проверки.")
+        return redirect("cameras:detail", pk=camera.pk)
+
+    if not camera.is_active:
+        messages.error(request, "Камера отключена. Включите её в настройках перед проверкой.")
+        return redirect("cameras:detail", pk=camera.pk)
+
+    if not camera.reference_image:
+        messages.error(request, "Сначала необходимо сохранить эталонное изображение.")
+        return redirect("cameras:detail", pk=camera.pk)
+
+    if not camera.traffic_lights.filter(is_active=True).exists():
+        messages.error(request, "В эталоне нет активных светофоров. Настройте эталон заново.")
+        return redirect("cameras:detail", pk=camera.pk)
+
+    try:
+        frame_bytes, frame_image = _read_image_upload(upload)
+    except (TypeError, ValueError) as exc:
+        messages.error(request, str(exc))
+        return redirect("cameras:detail", pk=camera.pk)
+
+    upload.seek(0)
+    shot = Shot.objects.create(
+        camera=camera,
+        image=upload,
+        status=Shot.Status.PROCESSING,
+    )
+
+    try:
+        with camera.reference_image.open("rb") as reference_file:
+            reference_bytes = reference_file.read()
+
+        reference_image = load_image(reference_bytes)
+        if frame_image.shape[:2] != reference_image.shape[:2]:
+            frame_image = cv2.resize(
+                frame_image,
+                (reference_image.shape[1], reference_image.shape[0]),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        normalized_frame = to_jpeg(frame_image)
+        result = compare(
+            reference_bytes,
+            camera.annotation_for_compare(),
+            normalized_frame,
+            model_path=settings.TL_MODEL_PATH,
+            conf=settings.TL_MODEL_CONF,
+            imgsz=settings.TL_MODEL_IMGSZ,
+        )
+
+        annotated = draw_result(normalized_frame, result)
+        shot.annotated_image.save(
+            f"shot-{shot.pk}-annotated.jpg",
+            ContentFile(to_jpeg(annotated)),
+            save=False,
+        )
+        shot.apply_compare_result(result)
+
+        messages.success(
+            request,
+            f"Кадр обработан. Результат: {shot.get_result_code_display()}.",
+        )
+
+    except FileNotFoundError as exc:
+        shot.mark_failed(str(exc))
+        messages.error(request, str(exc))
+    except ModuleNotFoundError:
+        logger.exception("Не установлена зависимость модели компьютерного зрения")
+        error_text = (
+            "Не установлен модуль компьютерного зрения. "
+            "Установите зависимости из requirements.txt."
+        )
+        shot.mark_failed(error_text)
+        messages.error(request, error_text)
+    except Exception as exc:
+        logger.exception("Ошибка обработки кадра %s камеры %s", shot.pk, camera.pk)
+        error_text = str(exc) or "Неизвестная ошибка обработки кадра."
+        shot.mark_failed(error_text)
+        messages.error(request, f"Не удалось обработать кадр: {error_text}")
+
+    return redirect("monitoring:detail", pk=shot.pk)

@@ -82,7 +82,7 @@ class Shot(models.Model):
         "Сдвиг камеры",
         null=True,
         blank=True,
-        help_text="Например: {dx: 3, dy: -2, source: 'feature_match'}.",
+        help_text="Вектор сдвига камеры [dx, dy] в пикселях.",
     )
 
     result = models.JSONField(
@@ -145,11 +145,18 @@ class Shot(models.Model):
         if not isinstance(result, dict):
             return None
 
-        direct_code = result.get("result_code")
+        # comparator.compare() возвращает общий код в поле "code".
+        # Старые/внешние интеграции могут передавать "result_code".
+        direct_code = result.get("result_code") or result.get("code")
         if direct_code in Shot.CODE_PRIORITY:
             return direct_code
 
         codes = []
+        camera_block = result.get("camera", {})
+        if isinstance(camera_block, dict):
+            camera_code = camera_block.get("code")
+            if camera_code in Shot.CODE_PRIORITY:
+                codes.append(camera_code)
 
         for obj in result.get("objects", []):
             if not isinstance(obj, dict):

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Событие | Traffic Light Lab{% endblock %}
+
+{% block content %}
+    <a href="{% url 'monitoring:index' %}"
+       class="text-muted hover:text-content">
+        &larr; Все события
+    </a>
+
+    <h1 class="mt-4 text-2xl font-bold">
+        Событие № {{ event.id }}
+    </h1>
+
+    <div class="card mt-6">
+        <span class="status status-{{ event.status|lower|slugify }}">
+            {{ event.status }}
+        </span>
+
+        <p class="mt-4">{{ event.description }}</p>
+    </div>
+{% endblock %}

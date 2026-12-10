@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Камеры | Traffic Light Lab{% endblock %}
+
+{% block content %}
+    <h1 class="text-2xl font-bold">Камеры</h1>
+    <p class="text-muted">
+        Подключённые камеры и эталонные изображения
+    </p>
+
+    <div class="camera-grid mt-6">
+        {% for camera in cameras %}
+            <a href="{% url 'cameras:detail' camera.id %}"
+               class="camera-card">
+
+                <div class="camera-preview">
+                    {% if camera.reference_image %}
+                        <img src="{{ camera.reference_image.url }}"
+                             alt="Эталонное изображение"
+                             loading="lazy">
+                    {% else %}
+                        <span>Нет изображения</span>
+                    {% endif %}
+                </div>
+
+                <div class="camera-info">
+                    <h2 class="text-lg font-semibold">
+                        {{ camera.name }}
+                    </h2>
+                    <p class="text-sm text-muted">
+                        {{ camera.address }}
+                    </p>
+                </div>
+
+                <div class="camera-footer">
+                    {% if camera.reference_image %}
+                        <span class="text-green-600">
+                            Эталон задан
+                        </span>
+                    {% else %}
+                        <span class="text-muted">
+                            Нет эталона
+                        </span>
+                    {% endif %}
+
+                    <span>&rarr;</span>
+                </div>
+            </a>
+        {% empty %}
+            <p class="text-muted">Нет добавленных камер</p>
+        {% endfor %}
+    </div>
+{% endblock %}

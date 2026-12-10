@@ -25,11 +25,21 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    
+    # Tailwind
+    'tailwind',
+    'theme',
+    
+    # Project apps
+    'cameras',
+    'monitoring'
 
     'cameras.apps.CamerasConfig',
     'ml_detect.apps.MlDetectConfig',
     'monitoring.apps.MonitoringConfig',
 ]
+
+TAILWIND_APP_NAME='theme'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -135,4 +145,14 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+if DEBUG:
+    INSTALLED_APPS += [
+        'django_browser_reload',
+    ]
+
+    MIDDLEWARE += [
+        'django_browser_reload.middleware.BrowserReloadMiddleware',
+    ]

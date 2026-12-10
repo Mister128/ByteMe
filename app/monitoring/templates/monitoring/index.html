@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}Мониторинг | Traffic Light Lab{% endblock %}
+
+{% block content %}
+    <h1 class="text-2xl font-bold">Мониторинг</h1>
+    <p class="text-muted">
+        События системы компьютерного зрения
+    </p>
+
+    <div class="mt-6 space-y-2">
+        {% for event in events %}
+            <a href="{% url 'monitoring:detail' event.id %}"
+            class="event-card">
+
+                <span class="status status-{{ event.status|lower|slugify }} min-w-28">
+                    {{ event.status }}
+                </span>
+
+                <span class="flex-1">
+                    {{ event.description }}
+                </span>
+
+                <span class="text-muted">&rarr;</span>
+            </a>
+        {% empty %}
+            <p class="text-muted">Нет зарегистрированных событий</p>
+        {% endfor %}
+    </div>
+{% endblock %}

@@ -1,22 +1,140 @@
 {% extends "base.html" %}
 
-{% block title %}Событие | Traffic Light Lab{% endblock %}
+{% block title %}Проверка №{{ shot.pk }} | Traffic Light Lab{% endblock %}
 
 {% block content %}
-    <a href="{% url 'monitoring:index' %}"
-       class="text-muted hover:text-content">
-        &larr; Все события
-    </a>
+    <a href="{% url 'monitoring:index' %}" class="back-link">← Мониторинг</a>
 
-    <h1 class="mt-4 text-2xl font-bold">
-        Событие № {{ event.id }}
-    </h1>
+    <div class="page-heading">
+        <div>
+            <h1>Проверка №{{ shot.pk }}</h1>
+            <p class="text-muted">
+                <a href="{% url 'cameras:detail' shot.camera_id %}" class="text-link">Камера №{{ shot.camera_id }}</a>
+                · {{ shot.camera.address }}
+                · {{ shot.created_at|date:"d.m.Y H:i:s" }}
+            </p>
+        </div>
+        {% if shot.status == "failed" %}
+            <span class="status status-failed">Ошибка обработки</span>
+        {% elif shot.result_code == "ERROR" %}
+            <span class="status status-error">Обнаружена неисправность</span>
+        {% elif shot.result_code == "WARNING" %}
+            <span class="status status-warning">Предупреждение</span>
+        {% elif shot.result_code == "OK" %}
+            <span class="status status-ok">Норма</span>
+        {% else %}
+            <span class="status status-muted">{{ shot.get_status_display }}</span>
+        {% endif %}
+    </div>
 
-    <div class="card mt-6">
-        <span class="status status-{{ event.status|lower|slugify }}">
-            {{ event.status }}
-        </span>
+    {% if shot.error %}
+        <div class="notice notice-error">
+            <strong>Не удалось обработать кадр</strong>
+            <p>{{ shot.error }}</p>
+        </div>
+    {% endif %}
 
-        <p class="mt-4">{{ event.description }}</p>
+    {% if camera_result.shift %}
+        <div class="notice {% if camera_result.code == 'WARNING' %}notice-warning{% else %}notice-info{% endif %}">
+            <strong>Изменение положения камеры</strong>
+            <p>
+                Сдвиг: X {{ camera_result.shift.0 }} px, Y {{ camera_result.shift.1 }} px.
+                Источник оценки: {{ camera_result.source|default:"не определён" }}.
+            </p>
+        </div>
+    {% endif %}
+
+    <section class="content-section">
+        <div class="section-heading">
+            <h2>Изображения</h2>
+            {% if shot.processed_at %}
+                <span class="small-muted">Обработан: {{ shot.processed_at|date:"d.m.Y H:i:s" }}</span>
+            {% endif %}
+        </div>
+        <div class="image-comparison">
+            <div class="image-panel">
+                <h3>Исходный кадр</h3>
+                {% if shot.image %}
+                    <a href="{{ shot.image.url }}" target="_blank" rel="noopener">
+                        <img src="{{ shot.image.url }}" alt="Исходный кадр">
+                    </a>
+                {% endif %}
+            </div>
+            <div class="image-panel">
+                <h3>Результат анализа</h3>
+                {% if shot.annotated_image %}
+                    <a href="{{ shot.annotated_image.url }}" target="_blank" rel="noopener">
+                        <img src="{{ shot.annotated_image.url }}" alt="Кадр с разметкой">
+                    </a>
+                {% else %}
+                    <div class="image-placeholder">Размеченное изображение отсутствует</div>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    <section class="content-section">
+        <div class="section-heading">
+            <h2>Результаты по светофорам</h2>
+            <span class="pill">{{ objects|length }} объектов</span>
+        </div>
+
+        {% if objects %}
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Объект</th>
+                            <th>Результат</th>
+                            <th>Описание</th>
+                            <th>Смещение</th>
+                            <th>Угол</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in objects %}
+                            <tr>
+                                <td>
+                                    {% if item.id %}Светофор #{{ item.id }}{% else %}Новый объект{% endif %}
+                                </td>
+                                <td>
+                                    {% if item.code == "ERROR" %}
+                                        <span class="status status-error">Ошибка</span>
+                                    {% elif item.code == "WARNING" %}
+                                        <span class="status status-warning">Предупреждение</span>
+                                    {% else %}
+                                        <span class="status status-ok">Норма</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <strong>{{ item.label }}</strong>
+                                    {% if item.reason %}<div class="small-muted">{{ item.reason }}</div>{% endif %}
+                                    {% if item.subtype %}<div class="small-muted">{{ item.subtype }}</div>{% endif %}
+                                </td>
+                                <td>
+                                    {% if item.metrics %}
+                                        {{ item.metrics.disp }} px
+                                    {% else %}—{% endif %}
+                                </td>
+                                <td>
+                                    {% if item.metrics %}
+                                        {{ item.metrics.angle }}°
+                                    {% else %}—{% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% elif shot.status == "done" %}
+            <div class="empty-state compact"><p>В результате нет отдельных объектов для отображения.</p></div>
+        {% else %}
+            <div class="empty-state compact"><p>Результаты появятся после завершения обработки кадра.</p></div>
+        {% endif %}
+    </section>
+
+    <div class="form-actions">
+        <a href="{% url 'cameras:detail' shot.camera_id %}" class="btn-primary">Вернуться к камере</a>
+        <a href="{% url 'monitoring:index' %}" class="btn-secondary">Ко всем проверкам</a>
     </div>
 {% endblock %}

@@ -1,0 +1,36 @@
+@layer components {
+    .site-header {
+        @apply bg-brand text-white;
+    }
+
+    .header-container {
+        @apply mx-auto flex max-w-7xl flex-col gap-3 px-6 py-4;
+        @apply md:flex-row md:items-center md:justify-between;
+    }
+
+    .header-nav {
+        @apply flex flex-wrap items-center gap-2;
+    }
+
+    .nav-link {
+        @apply rounded-lg px-4 py-2 font-medium whitespace-nowrap;
+        @apply transition-colors hover:bg-white/15;
+    }
+
+    .nav-link.active {
+        @apply bg-white/20;
+    }
+
+    .page-container {
+        @apply mx-auto max-w-7xl px-6 py-8;
+    }
+
+    .card {
+        @apply rounded-xl border border-outline bg-surface p-5;
+    }
+
+    .btn-primary {
+        @apply rounded-lg bg-brand px-4 py-2 font-medium text-white;
+        @apply transition-opacity hover:opacity-90;
+    }
+}

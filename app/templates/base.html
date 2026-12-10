@@ -1,0 +1,22 @@
+{% load static tailwind_tags %}
+<!DOCTYPE html>
+<html lang="ru" data-theme="light" data-accent="green">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>{% block title %}Traffic Light Lab{% endblock %}</title>
+
+    {% tailwind_css %}
+    {% block styles %}{% endblock %}
+</head>
+<body class="min-h-screen bg-page text-content antialiased">
+    {% include "includes/header.html" %}
+
+    <main class="page-container">
+        {% block content %}{% endblock %}
+    </main>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

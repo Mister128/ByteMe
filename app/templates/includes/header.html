@@ -1,0 +1,23 @@
+<header class="site-header">
+    <div class="header-container">
+        <a href="{% url 'monitoring:index' %}">
+            <h1 class="text-xl font-bold ">
+                Traffic Light Lab
+            </h1>
+            <p class="text-sm text-white/80">
+                Система мониторинга светофоров
+            </p>
+        </a>
+
+        <nav class="header-nav">
+            <a href="{% url "monitoring:index" %}" 
+                class="nav-link {% if request.resolver_match.app_name == 'monitoring' %}active{% endif %}">
+                Открыть мониторинг
+            </a>
+            <a href="{% url "cameras:index" %}" 
+                class="nav-link {% if request.resolver_match.app_name == 'cameras' %}active{% endif %}">
+                Открыть камеры
+            </a>
+        </nav>
+    </div>
+</header>

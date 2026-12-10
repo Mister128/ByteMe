@@ -25,7 +25,17 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    
+    # Tailwind
+    'tailwind',
+    'theme',
+    
+    # Project apps
+    'cameras',
+    'monitoring'
 ]
+
+TAILWIND_APP_NAME='theme'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -116,3 +126,12 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+if DEBUG:
+    INSTALLED_APPS += [
+        'django_browser_reload',
+    ]
+
+    MIDDLEWARE += [
+        'django_browser_reload.middleware.BrowserReloadMiddleware',
+    ]

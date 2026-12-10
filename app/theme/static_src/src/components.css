@@ -96,4 +96,57 @@
     .event-table th {
         @apply bg-page text-sm font-medium text-muted;
     }
+
+    .camera-grid {
+        @apply grid grid-cols-1 gap-4;
+        @apply sm:grid-cols-2 lg:grid-cols-3;
+    }
+
+    .camera-card {
+        @apply block overflow-hidden rounded-xl border;
+        @apply border-outline bg-surface;
+        @apply transition-all hover:border-brand hover:shadow-md;
+    }
+
+    .camera-preview {
+        @apply flex aspect-video w-full items-center;
+        @apply justify-center overflow-hidden bg-page text-muted;
+    }
+
+    .camera-preview img {
+        @apply h-full w-full object-cover;
+    }
+
+    .camera-info {
+        @apply space-y-1 p-4;
+    }
+
+    .camera-footer {
+        @apply flex items-center justify-between;
+        @apply border-t border-outline px-4 py-3 text-sm;
+    }
+
+    .event-card {
+        @apply flex items-center gap-4 rounded-lg border;
+        @apply border-outline bg-surface px-5 py-4;
+        @apply transition-colors hover:border-brand;
+    }
+
+    .references-preview {
+        @apply flex aspect-video w-full max-w-2xl items-center;
+        @apply justify-center overflow-hidden rounded-lg;
+        @apply border border-outline bg-page text-muted;
+    }
+
+    .references-preview img {
+        @apply h-full w-full object-contain;
+    }
+
+    input[type="file"] {
+        @apply block w-full text-sm text-muted;
+        @apply file:mr-4 file:rounded-lg file:border-0;
+        @apply file:bg-page file:px-4 file:py-2;
+        @apply file:font-medium file:text-content;
+        @apply file:cursor-pointer;
+    }
 }

@@ -8,32 +8,23 @@
         События системы компьютерного зрения
     </p>
 
-    <div class="mt-6 overflow-x-auto">
-        <table class="event-table">
-            <thead>
-                <tr>
-                    <th>Статус</th>
-                    <th>Описание</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for event in events %}
-                    <tr>
-                        <td>
-                            <span class="status status-{{ event.status|lower|slugify }}">
-                                {{ event.status }}
-                            </span>
-                        </td>
-                        <td>{{ event.description }}</td>
-                    </tr>
-                {% empty %}
-                    <tr>
-                        <td colspan="2" class="text-muted">
-                            Нет зарегистрированных событий
-                        </td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <div class="mt-6 space-y-2">
+        {% for event in events %}
+            <a href="{% url 'monitoring:detail' event.id %}"
+            class="event-card">
+
+                <span class="status status-{{ event.status|lower|slugify }} min-w-28">
+                    {{ event.status }}
+                </span>
+
+                <span class="flex-1">
+                    {{ event.description }}
+                </span>
+
+                <span class="text-muted">&rarr;</span>
+            </a>
+        {% empty %}
+            <p class="text-muted">Нет зарегистрированных событий</p>
+        {% endfor %}
     </div>
 {% endblock %}

@@ -1,33 +1,63 @@
-# detector.py
 """Функции детекции светофорных объектов для сервера.
 
 Публичный API:
     load_image(source)              -> BGR ndarray (bytes / путь / ndarray / PIL)
     to_jpeg(img, quality=90)        -> bytes
-    detect(image, ...)              -> list[dict], JSON-разметка кандидатов
+    detect(image, ...)              -> list[Detection], JSON-разметка кандидатов
     annotate(image, detections)     -> BGR ndarray, картинка с разметкой
     detect_reference(image, ...)    -> (annotated, detections), оба выхода сразу
 
 Модуль ничего не печатает и не пишет файлы. Ошибки входа: TypeError/ValueError.
 """
+from __future__ import annotations
+
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, TypeAlias, TypedDict, Union
 
 import cv2
 import numpy as np
+from numpy.typing import NDArray
 
-MODEL_PATH = str(Path(__file__).resolve().parent / "model" / "best_segment.pt")   # на сервере передавайте абсолютный путь из settings
+if TYPE_CHECKING:
+    from PIL import Image
+
+# ---- Типы данных модуля ----
+BGRImage: TypeAlias = NDArray[np.uint8]          # картинка HxWx3, порядок BGR
+Box: TypeAlias = list[int]                       # [x1, y1, x2, y2] в пикселях
+Polygon: TypeAlias = list[list[int]]             # [[x, y], ...] контур маски
+ImageSource: TypeAlias = Union[
+    bytes, bytearray, memoryview, str, Path, NDArray[Any], "Image.Image"
+]
+
+
+class Detection(TypedDict):
+    """Один найденный светофор. Готов к json.dumps."""
+    id: int                    # номер слева направо, совпадает с #n на картинке
+    box: Box
+    conf: float                # уверенность модели, 0..1
+    cls: int                   # номер класса
+    name: str                  # имя класса из модели
+    polygon: Polygon | None    # None, если модель без сегментации
+
+
+MODEL_PATH: str = str(Path(__file__).resolve().parent / "model" / "best_segment.pt")
 
 _model = None
-_model_loaded_from = None
+_model_loaded_from: str | None = None
 _lock = threading.Lock()         # ultralytics не потокобезопасен, Django с потоками
 
-CLASS_TAG = {"пешеходный": "ped", "автомобильный": "auto",
-             "pedestrian": "ped", "vehicle": "auto", "traffic light": "TL"}
-PALETTE = [(255, 123, 61), (60, 220, 140), (32, 176, 255), (216, 77, 255)]  # BGR
+CLASS_TAG: dict[str, str] = {
+    "пешеходный": "ped", "автомобильный": "auto",
+    "pedestrian": "ped", "vehicle": "auto", "traffic light": "TL",
+    "traffic_light_pedestrian": "ped", "traffic_light_car": "auto",
+}
+PALETTE: list[tuple[int, int, int]] = [
+    (255, 123, 61), (60, 220, 140), (32, 176, 255), (216, 77, 255)
+]  # BGR
 
 
-def load_image(source):
+def load_image(source: ImageSource) -> BGRImage:
     """Декодирует вход в BGR ndarray. Кириллица в пути допустима."""
     if isinstance(source, np.ndarray):
         return cv2.cvtColor(source, cv2.COLOR_GRAY2BGR) if source.ndim == 2 else source
@@ -44,7 +74,7 @@ def load_image(source):
     return img
 
 
-def to_jpeg(img, quality=90):
+def to_jpeg(img: BGRImage, quality: int = 90) -> bytes:
     """BGR ndarray -> JPEG-байты для HttpResponse."""
     ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
     if not ok:
@@ -52,10 +82,10 @@ def to_jpeg(img, quality=90):
     return buf.tobytes()
 
 
-def detect(image, model_path=MODEL_PATH, conf=0.20, imgsz=1280):
+def detect(image: ImageSource, model_path: str | Path = MODEL_PATH,
+           conf: float = 0.20, imgsz: int = 1280) -> list[Detection]:
     """Находит светофоры, возвращает список кандидатов, готовый к json.dumps.
 
-    Каждый элемент: {id, box:[x1,y1,x2,y2], conf, cls, name, polygon}.
     Нумерация слева направо, id совпадает с номером на картинке из annotate.
     """
     img = load_image(image)
@@ -90,7 +120,7 @@ def detect(image, model_path=MODEL_PATH, conf=0.20, imgsz=1280):
     return dets
 
 
-def annotate(image, detections):
+def annotate(image: ImageSource, detections: list[Detection]) -> BGRImage:
     """Рисует маски, рамки и номера поверх картинки. Вход не мутирует."""
     img = load_image(image)
     h, w = img.shape[:2]
@@ -118,7 +148,9 @@ def annotate(image, detections):
     return vis
 
 
-def detect_reference(image, model_path=MODEL_PATH, conf=0.20, imgsz=1280):
+def detect_reference(image: ImageSource, model_path: str | Path = MODEL_PATH,
+                     conf: float = 0.20, imgsz: int = 1280
+                     ) -> tuple[BGRImage, list[Detection]]:
     """Шаг Программы 1: (размеченная картинка, JSON-разметка) одним вызовом."""
     img = load_image(image)
     dets = detect(img, model_path, conf, imgsz)

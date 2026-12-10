@@ -1,26 +1,90 @@
-# comparator.py
 """Программа 2: сравнение эталона с текущим кадром одной камеры.
 
 API:
-    compare(reference, annotation, frame, ...) -> dict
+    compare(reference, annotation, frame, ...) -> CompareResult
     draw_result(frame, result) -> BGR ndarray
-
-Выход compare:
-    {"code": худший по кадру,
-     "camera": {"type", "shift", "source", "code", "subtype"},
-     "objects": [{"id", "det_id", "code", "subtype", "reason", "box", "metrics"}]}
 
 Коды и severity живут в CODES и меняются без правки логики.
 Модуль ничего не печатает и не пишет файлы.
 """
+from __future__ import annotations
+
 import math
+from typing import TypeAlias, TypedDict
 
 import cv2
 import numpy as np
+from numpy.typing import NDArray
 
-from .detector import load_image, detect, MODEL_PATH
+from .detector import (load_image, detect, MODEL_PATH,
+                       BGRImage, Box, Polygon, Detection, ImageSource)
 
-CODES = {
+# ---- Типы данных модуля ----
+Mask: TypeAlias = NDArray[np.uint8]     # бинарная маска HxW, 0 или 255
+Shift: TypeAlias = tuple[float, float]  # (dx, dy) в пикселях
+Thresholds: TypeAlias = dict[str, float]
+
+
+class _RefRequired(TypedDict):
+    box: Box
+
+
+class ReferenceObject(_RefRequired, total=False):
+    """Объект эталонной разметки из базы Программы 1."""
+    id: int | str
+    polygon: Polygon | None
+    mount: str        # "pole" | "susp"
+    k: float          # допуск подвеса
+
+
+class Annotation(TypedDict, total=False):
+    """Вся эталонная разметка камеры."""
+    camera_type: str                  # "static" | "suspended"
+    objects: list[ReferenceObject]
+
+
+class Metrics(TypedDict, total=False):
+    """Численные признаки сравнения одного объекта."""
+    dx: float
+    dy: float
+    disp: float          # смещение в px после компенсации камеры
+    frac: float          # смещение в долях меньшей стороны корпуса
+    angle: float         # градусы
+    prop: float          # изменение пропорций, проценты
+    iou: float
+    iou_centered: float
+    outside_ref: bool
+    outside_tol: bool
+
+
+class ObjectResult(TypedDict):
+    """Вердикт по одному светофору."""
+    id: int | str | None
+    det_id: int | None
+    code: str            # OK | WARNING | ERROR
+    subtype: str | None  # TILT, ROTATION, BROKEN, ...
+    reason: str
+    box: Box
+    metrics: Metrics
+
+
+class CameraInfo(TypedDict):
+    """Что произошло с камерой целиком."""
+    type: str
+    shift: list[float] | None
+    source: str | None   # "consensus" | "background" | None
+    code: str
+    subtype: str | None
+
+
+class CompareResult(TypedDict):
+    """Полный выход compare. JSON-сериализуем."""
+    code: str                      # худший код по кадру
+    camera: CameraInfo
+    objects: list[ObjectResult]
+
+
+CODES: dict[str, dict[str, str]] = {
     "OK":           {"code": "OK",      "label": "Норма"},
     "WIND_SWAY":    {"code": "WARNING", "label": "Качание на ветру"},
     "TILT_MINOR":   {"code": "WARNING", "label": "Малый наклон"},
@@ -35,26 +99,28 @@ CODES = {
     "NEW_OBJECT":   {"code": "ERROR",   "label": "Новый светофор"},
 }
 
-THRESHOLDS = {
-    "angle_warn": 8.0,        # градусы, warning от
-    "angle_alert": 18.0,      # градусы, error от
-    "rotation_alert": 55.0,   # градусы, подтип разворот
-    "sway_ignore": 15.0,      # подвес: качание до этого не наклон
-    "prop_thr": 35.0,         # процентов изменения пропорций
-    "shift_warn": 0.35,       # доля меньшей стороны корпуса
+THRESHOLDS: Thresholds = {
+    "angle_warn": 8.0,
+    "angle_alert": 18.0,
+    "rotation_alert": 55.0,
+    "sway_ignore": 15.0,
+    "prop_thr": 35.0,
+    "shift_warn": 0.35,
     "shift_alert": 0.70,
-    "iou_broken": 0.60,       # IoU масок после центровки, ниже = сломан
+    "iou_broken": 0.60,
     "iou_broken_susp": 0.50,
-    "k_def": 0.5,             # допуск подвеса по умолчанию
-    "consensus": 0.70,        # доля объектов для "сдвинулись все"
-    "edge_eps": 2.0,          # px, дрожание детекции на границе рамки
+    "k_def": 0.5,
+    "consensus": 0.70,
+    "edge_eps": 2.0,
 }
 
-RANK = {"OK": 0, "WARNING": 1, "ERROR": 2}
-SEV_COLOR = {"OK": (140, 220, 60), "WARNING": (32, 176, 255), "ERROR": (61, 77, 255)}
+RANK: dict[str, int] = {"OK": 0, "WARNING": 1, "ERROR": 2}
+SEV_COLOR: dict[str, tuple[int, int, int]] = {
+    "OK": (140, 220, 60), "WARNING": (32, 176, 255), "ERROR": (61, 77, 255)
+}
 
 
-def _mask(obj, shape):
+def _mask(obj: ReferenceObject | Detection, shape: tuple[int, ...]) -> Mask:
     m = np.zeros(shape[:2], np.uint8)
     poly = obj.get("polygon")
     if poly:
@@ -65,11 +131,11 @@ def _mask(obj, shape):
     return m
 
 
-def _center(box):
+def _center(box: Box) -> tuple[float, float]:
     return ((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0)
 
 
-def _box_iou(a, b):
+def _box_iou(a: Box, b: Box) -> float:
     x1, y1 = max(a[0], b[0]), max(a[1], b[1])
     x2, y2 = min(a[2], b[2]), min(a[3], b[3])
     i = max(0, x2 - x1) * max(0, y2 - y1)
@@ -77,13 +143,14 @@ def _box_iou(a, b):
     return i / u if u > 0 else 0.0
 
 
-def _mask_iou(a, b):
+def _mask_iou(a: Mask, b: Mask) -> float:
     inter = cv2.countNonZero(cv2.bitwise_and(a, b))
     union = cv2.countNonZero(cv2.bitwise_or(a, b))
     return inter / union if union else 1.0
 
 
-def _angle_aspect(mask):
+def _angle_aspect(mask: Mask) -> tuple[float, float]:
+    """(угол главной оси в градусах 0..180, отношение длинной стороны к короткой)."""
     pts = cv2.findNonZero(mask)
     if pts is None or len(pts) < 30:
         return 0.0, 1.0
@@ -98,28 +165,29 @@ def _angle_aspect(mask):
     return ang, asp
 
 
-def _angle_diff(a, b):
+def _angle_diff(a: float, b: float) -> float:
     d = abs(a - b) % 180.0
     return min(d, 180.0 - d)
 
 
-def _shift_mask(mask, dx, dy):
+def _shift_mask(mask: Mask, dx: float, dy: float) -> Mask:
     m = np.float32([[1, 0, dx], [0, 1, dy]])
     return cv2.warpAffine(mask, m, (mask.shape[1], mask.shape[0]),
                           flags=cv2.INTER_NEAREST, borderValue=0)
 
 
-def _tol_box(box, k):
+def _tol_box(box: Box, k: float) -> list[float]:
     ex, ey = (box[2] - box[0]) * k, (box[3] - box[1]) * k
     return [box[0] - ex, box[1] - ey, box[2] + ex, box[3] + ey]
 
 
-def _outside(inner, outer, eps):
+def _outside(inner: Box | list[float], outer: Box | list[float], eps: float) -> bool:
     return (inner[0] < outer[0] - eps or inner[1] < outer[1] - eps
             or inner[2] > outer[2] + eps or inner[3] > outer[3] + eps)
 
 
-def _bg_shift(ref, cur, avoid):
+def _bg_shift(ref: BGRImage, cur: BGRImage, avoid: list[Box]) -> Shift | None:
+    """Сдвиг камеры по неподвижному фону. None, если точек недостаточно."""
     g1 = cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY)
     g2 = cv2.cvtColor(cur, cv2.COLOR_BGR2GRAY)
     m1 = np.full(g1.shape, 255, np.uint8)
@@ -146,7 +214,9 @@ def _bg_shift(ref, cur, avoid):
     return (-float(M[0, 2]), -float(M[1, 2]))
 
 
-def _consensus(pairs, thr):
+def _consensus(pairs: list[tuple[ReferenceObject, Detection, int]],
+               thr: Thresholds) -> Shift | None:
+    """Медианный сдвиг, если сдвинулись почти все объекты. Это движение камеры."""
     if len(pairs) < 2:
         return None
     vs = []
@@ -163,7 +233,9 @@ def _consensus(pairs, thr):
     return med if inl / len(vs) >= thr["consensus"] else None
 
 
-def _match(refs, dets, thr):
+def _match(refs: list[ReferenceObject], dets: list[Detection], thr: Thresholds
+           ) -> tuple[list[tuple[ReferenceObject, Detection, int]], set[int]]:
+    """Сопоставление эталонных объектов с детекциями. (пары, использованные детекции)."""
     pairs, used = [], set()
     for r in refs:
         rc = _center(r["box"])
@@ -189,7 +261,7 @@ def _match(refs, dets, thr):
     return pairs, used
 
 
-def _not_found_reason(r, dets, frame):
+def _not_found_reason(r: ReferenceObject, dets: list[Detection], frame: BGRImage) -> str:
     rm = _mask(r, frame.shape)
     for d in dets:
         if _mask_iou(rm, _mask(d, frame.shape)) > 0.3:
@@ -206,7 +278,9 @@ def _not_found_reason(r, dets, frame):
     return "объект отсутствует на кадре"
 
 
-def _decide(r, d, shape, thr, shift):
+def _decide(r: ReferenceObject, d: Detection, shape: tuple[int, ...],
+            thr: Thresholds, shift: Shift) -> tuple[str, Metrics]:
+    """(подтип события, метрики) для одной сопоставленной пары."""
     rm, dm = _mask(r, shape), _mask(d, shape)
     rc, dc = _center(r["box"]), _center(d["box"])
     dx, dy = dc[0] - rc[0] - shift[0], dc[1] - rc[1] - shift[1]
@@ -254,24 +328,26 @@ def _decide(r, d, shape, thr, shift):
     else:
         sub = "OK"
 
-    metrics = {"dx": round(float(dx), 1), "dy": round(float(dy), 1),
-               "disp": round(float(disp), 1), "frac": round(float(frac), 3),
-               "angle": round(float(ang), 1), "prop": round(float(prop), 1),
-               "iou": round(float(_mask_iou(rm, dm)), 3),
-               "iou_centered": round(float(iou_c), 3),
-               "outside_ref": bool(out_ref), "outside_tol": bool(out_tol)}
+    metrics: Metrics = {
+        "dx": round(float(dx), 1), "dy": round(float(dy), 1),
+        "disp": round(float(disp), 1), "frac": round(float(frac), 3),
+        "angle": round(float(ang), 1), "prop": round(float(prop), 1),
+        "iou": round(float(_mask_iou(rm, dm)), 3),
+        "iou_centered": round(float(iou_c), 3),
+        "outside_ref": bool(out_ref), "outside_tol": bool(out_tol)}
     return sub, metrics
 
 
-def compare(reference, annotation, frame, *, model_path=MODEL_PATH, conf=0.20,
-            imgsz=1280, align=True, thresholds=None, camera_type=None):
+def compare(reference: ImageSource, annotation: Annotation, frame: ImageSource, *,
+            model_path: str | Path = MODEL_PATH, conf: float = 0.20,
+            imgsz: int = 1280, align: bool = True,
+            thresholds: Thresholds | None = None,
+            camera_type: str | None = None) -> CompareResult:
     """Сравнивает эталон и текущий кадр одной камеры.
 
-    reference: картинка эталона (bytes, путь, ndarray, PIL), нужна для фона.
-    annotation: {"camera_type": "static"|"suspended",
-                 "objects": [{"id", "box", "polygon"?, "mount"?, "k"?}]}
+    reference: картинка эталона, нужна для выравнивания по фону.
+    annotation: разметка из базы Программы 1.
     frame: текущий кадр той же камеры.
-    Возврат: dict с code, camera, objects. JSON-сериализуем.
     """
     thr = dict(THRESHOLDS)
     thr.update(thresholds or {})
@@ -297,7 +373,7 @@ def compare(reference, annotation, frame, *, model_path=MODEL_PATH, conf=0.20,
         cam_sub = "CAMERA_SHIFT"
         cam_code = CODES["CAMERA_SHIFT"]["code"]
 
-    objects = []
+    objects: list[ObjectResult] = []
     matched_ids = set()
     for r, d, di in pairs:
         matched_ids.add(id(r))
@@ -330,7 +406,7 @@ def compare(reference, annotation, frame, *, model_path=MODEL_PATH, conf=0.20,
             "objects": objects}
 
 
-def draw_result(frame, result):
+def draw_result(frame: ImageSource, result: CompareResult) -> BGRImage:
     """Рисует разметку с кодами прямо из выхода compare. Вход не мутирует."""
     img = load_image(frame).copy()
     for o in result["objects"]:

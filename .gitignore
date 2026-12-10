@@ -22,6 +22,7 @@ media/
 
 # Model weights
 *.pt
+/app/media/
 
 # Database
 *.sqlite3

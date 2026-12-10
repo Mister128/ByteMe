@@ -120,6 +120,10 @@ class Camera(models.Model):
             "camera_id": self.id,
             "camera_type": self.type,
             "objects": objects,
+            "ignored": [
+                {"box": tl.box}
+                for tl in self.traffic_lights.filter(is_active=False)
+            ],
         }
 
 

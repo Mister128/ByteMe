@@ -310,6 +310,20 @@ def save_reference_view(request, pk):
             ))
             camera.traffic_lights.all().delete()
             TrafficLight.objects.bulk_create(selected_lights)
+            rejected = [
+                TrafficLight(
+                    camera=camera,
+                    number=det_id,
+                    box=det["box"],
+                    polygon=det.get("polygon"),
+                    kind=_kind_for_detection(det.get("name", "")),
+                    is_active=False,
+                )
+                for det_id, det in detections.items()
+                if det_id not in seen_ids
+            ]
+        TrafficLight.objects.bulk_create(rejected)
+
     except Exception:
         if new_reference_name:
             default_storage.delete(new_reference_name)
@@ -384,7 +398,7 @@ def upload_shot_view(request, pk):
             imgsz=settings.TL_MODEL_IMGSZ,
         )
 
-        annotated = draw_result(normalized_frame, result)
+        annotated = draw_result(normalized_frame, result, camera.annotation_for_compare())
         shot.annotated_image.save(
             f"shot-{shot.pk}-annotated.jpg",
             ContentFile(to_jpeg(annotated)),

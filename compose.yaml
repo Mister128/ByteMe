@@ -1,0 +1,57 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    env_file:
+      - .env
+
+    environment:
+      DJANGO_DB_PATH: /data/db.sqlite3
+      TL_MODEL_PATH: /models/best_segment.pt
+
+    volumes:
+      - database:/data
+      - media:/app/media
+      - staticfiles:/app/staticfiles
+      - ./app/ml_detect/model:/models:ro
+
+    expose:
+      - "8000"
+
+    command: >
+      sh -c "
+      python manage.py migrate &&
+      python manage.py collectstatic --noinput &&
+      exec gunicorn core.wsgi:application
+      --bind 0.0.0.0:8000
+      --workers 1
+      --threads 2
+      --timeout 300
+      --access-logfile -
+      --error-logfile -
+      "
+
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:stable-alpine
+
+    depends_on:
+      - app
+
+    ports:
+      - "127.0.0.1:8080:80"
+
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - media:/app/media:ro
+      - staticfiles:/app/staticfiles:ro
+
+    restart: unless-stopped
+
+volumes:
+  database:
+  media:
+  staticfiles:

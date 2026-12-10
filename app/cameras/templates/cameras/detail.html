@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ camera.name }} | Traffic Light Lab{% endblock %}
+
+{% block content %}
+    <a href="{% url 'cameras:index' %}"
+       class="text-sm text-muted hover:text-content">
+        &larr; Все камеры
+    </a>
+
+    <h1 class="mt-4 text-2xl font-bold">
+        {{ camera.name }}
+    </h1>
+    <p class="text-muted">{{ camera.address }}</p>
+
+    <section class="card mt-6 max-w-3xl">
+        <h2 class="mb-4 text-lg font-semibold">
+            Эталонное изображение
+        </h2>
+
+        <div class="reference-preview">
+            <img id="reference-preview"
+                 alt="Эталонное изображение"
+                 class="hidden">
+
+            <span id="reference-placeholder">
+                Изображение не выбрано
+            </span>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center gap-4">
+            <input type="file"
+                   id="reference-input"
+                   accept="image/*">
+
+            <button type="button" class="btn-primary" disabled>
+                Сохранить эталон
+            </button>
+        </div>
+    </section>
+{% endblock %}
+
+{% block scripts %}
+    <script src="{% static 'js/camera-detail.js' %}" defer></script>
+{% endblock %}

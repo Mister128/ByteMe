@@ -16,7 +16,16 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path
+from django.conf import settings
+from django.urls import include
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('cameras/', include('cameras.urls')),
+    path('', include('monitoring.urls')),
 ]
+
+if settings.DEBUG:
+    urlpatterns += [
+        path('__reload__/', include('django_browser_reload.urls')),
+    ]

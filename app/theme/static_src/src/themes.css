@@ -1,0 +1,32 @@
+/* Light mode */
+:root {
+    color-scheme: light;
+
+    --app-page: #f8fafc;
+    --app-surface: #ffffff;
+    --app-content: #0f172a;
+    --app-muted: #64748b;
+    --app-outline: #e2e8f0;
+}
+
+/* Dark mode */
+:root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --app-page: #0f172a;
+    --app-surface: #1e293b;
+    --app-content: #f1f5f9;
+    --app-muted: #94a3b8;
+    --app-outline: #334155;
+}
+
+/* Green accent */
+:root,
+:root[data-accent="green"] {
+    --app-brand: #62a744;
+}
+
+/* Blue accent */
+:root[data-accent="blue"] {
+    --app-brand: #00629d;
+}

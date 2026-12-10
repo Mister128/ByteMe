@@ -22,12 +22,18 @@
         error.hidden = !message;
     }
 
-    function setBusy(isBusy) {
+    function setBusy(isBusy, message = "Выполняется распознавание") {
         detectButton.disabled = isBusy;
+
         if (saveButton) {
-            const hasSelection = list.querySelectorAll(".detection-checkbox:checked").length > 0;
+            const hasSelection = list.querySelectorAll(
+                ".detection-checkbox:checked"
+            ).length > 0;
+
             saveButton.disabled = isBusy || !hasSelection;
         }
+
+        document.getElementById("reference-progress-title").textContent = message;
         progress.hidden = !isBusy;
     }
 
@@ -133,7 +139,7 @@
             const response = await fetch(workflow.dataset.detectUrl, {
                 method: "POST",
                 body: payload,
-                headers: {"X-CSRFToken": csrfToken},
+                headers: { "X-CSRFToken": csrfToken },
                 credentials: "same-origin",
             });
 
@@ -150,7 +156,7 @@
             preview.src = `data:image/jpeg;base64,${data.image_base64}`;
             panel.hidden = false;
             renderDetections();
-            panel.scrollIntoView({behavior: "smooth", block: "start"});
+            panel.scrollIntoView({ behavior: "smooth", block: "start" });
         } catch (err) {
             showError(err.message || "Ошибка соединения с сервером.");
             panel.hidden = true;
@@ -184,12 +190,12 @@
         payload.append("selected_objects", JSON.stringify(selected));
         payload.append("camera_type", cameraType.value);
 
-        setBusy(true);
+        setBusy(true, "Выполняется сохранение эталона");
         try {
             const response = await fetch(workflow.dataset.saveUrl, {
                 method: "POST",
                 body: payload,
-                headers: {"X-CSRFToken": csrfToken},
+                headers: { "X-CSRFToken": csrfToken },
                 credentials: "same-origin",
             });
 
@@ -212,5 +218,34 @@
         preview.removeAttribute("src");
         panel.hidden = true;
         showError("");
+    });
+})();
+
+(() => {
+    const form = document.getElementById("shot-form");
+    if (!form) return;
+
+    const button = document.getElementById("check-shot");
+    const progress = document.getElementById("shot-progress");
+
+    let isBusy = false;
+
+    form.addEventListener("submit", (event) => {
+        if (isBusy) {
+            event.preventDefault();
+            return;
+        }
+
+        isBusy = true;
+        button.disabled = true;
+        button.textContent = "Проверка...";
+        progress.hidden = false;
+    });
+
+    window.addEventListener("pageshow", () => {
+        isBusy = false;
+        button.disabled = false;
+        button.textContent = "Запустить проверку";
+        progress.hidden = true;
     });
 })();

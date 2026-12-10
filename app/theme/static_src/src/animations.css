@@ -54,6 +54,22 @@
     }
 }
 
+@keyframes progress-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes progress-slide {
+    from {
+        transform: translateX(-100%)
+    }
+
+    to {
+        transform: translateX(300%);
+    }
+}
+
 .stat-card,
 .content-section,
 .form-card,

@@ -309,10 +309,6 @@
     --tw-ease: var(--ease-in-out);
     transition-timing-function: var(--ease-in-out);
   }
-  .ease-out {
-    --tw-ease: var(--ease-out);
-    transition-timing-function: var(--ease-out);
-  }
 }
 :root {
   color-scheme: light;
@@ -752,6 +748,19 @@
   *, *::before, *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+@keyframes progress-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
   }
 }
 .stat-card, .content-section, .form-card, .form-control, .image-panel, .empty-state, .data-table td, .data-table th {

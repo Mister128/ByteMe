@@ -268,7 +268,62 @@ input[type="file"]::file-selector-button {
 .detection-settings .form-field { width: 160px; }
 .tolerance-field { width: 130px !important; }
 .inline-error { margin-top: 14px; color: #dc2626; font-size: .9rem; font-weight: 600; }
-.inline-progress { margin-top: 14px; color: var(--app-muted); font-size: .9rem; }
+.inline-progress {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    overflow: hidden;
+
+    margin-top: 16px;
+    padding: 16px 18px 20px;
+
+    border: 1px solid color-mix(in srgb, var(--app-brand) 40%, transparent);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--app-brand) 8%, var(--app-surface));
+
+    color: var(--app-content);
+    font-size: .9rem;
+
+    animation: fade-in-up 250ms ease-out;
+}
+
+.inline-progress strong {
+    display: block;
+    font-weight: 650;
+}
+
+.inline-progress p {
+    margin-top: 4px;
+    color: var(--app-muted);
+    font-size: .85rem;
+}
+
+.progress-spinner {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+
+    border: 3px solid color-mix(in srgb, var(--app-brand) 20%, transparent);
+    border-top-color: var(--app-brand);
+    border-radius: 50%;
+
+    animation: progress-spin 800ms linear infinite;
+}
+
+.inline-progress::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+
+    width: 35%;
+    height: 3px;
+    background: var(--app-brand);
+    border-radius: 3px;
+
+    animation: progress-slide 1.6s ease-in-out infinite;
+}
 [hidden] { display: none !important; }
 
 .upload-shot-form { display: flex; align-items: flex-end; gap: 16px; }

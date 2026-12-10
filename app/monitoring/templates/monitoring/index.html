@@ -3,7 +3,7 @@
 {% block title %}Мониторинг | Traffic Light Lab{% endblock %}
 
 {% block content %}
-    <div class="page-heading">
+    <div class="page-heading animate-enter">
         <div>
             <h1>Мониторинг</h1>
             <p class="text-muted">Результаты анализа кадров и обнаруженные отклонения.</p>
@@ -12,25 +12,25 @@
     </div>
 
     <div class="stats-grid">
-        <div class="stat-card">
+        <div class="stat-card animate-enter" style="--item-index: 1">
             <span class="stat-label">Всего проверок</span>
             <strong>{{ stats.total }}</strong>
         </div>
-        <div class="stat-card stat-card-warning">
+        <div class="stat-card stat-card-warning animate-enter" style="--item-index: 2">
             <span class="stat-label">Предупреждения</span>
             <strong>{{ stats.warnings }}</strong>
         </div>
-        <div class="stat-card stat-card-error">
+        <div class="stat-card stat-card-error animate-enter" style="--item-index: 3">
             <span class="stat-label">Ошибки</span>
             <strong>{{ stats.errors }}</strong>
         </div>
-        <div class="stat-card">
+        <div class="stat-card animate-enter" style="--item-index: 4">
             <span class="stat-label">Сбои обработки</span>
             <strong>{{ stats.failed }}</strong>
         </div>
     </div>
 
-    <section class="content-section">
+    <section class="content-section animate-enter" style="--item-index: 5">
         <form method="get" class="filter-bar">
             <div class="form-field">
                 <label for="status-filter">Результат</label>
@@ -52,7 +52,7 @@
         </form>
     </section>
 
-    <section class="content-section">
+    <section class="content-section animate-enter" style="--item-index: 6">
         <div class="section-heading">
             <h2>Последние проверки</h2>
             <span class="small-muted">Показаны последние 100 записей</span>

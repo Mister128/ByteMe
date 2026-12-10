@@ -53,3 +53,33 @@
         transition: none !important;
     }
 }
+
+.stat-card,
+.content-section,
+.form-card,
+.form-control,
+.image-panel,
+.empty-state,
+.data-table td,
+.data-table th {
+    transition:
+        background-color 250ms ease-out,
+        border-color 250ms ease-out,
+        color 250ms ease-out,
+        box-shadow 250ms ease-out,
+        transform 250ms ease-out;
+}
+
+.stat-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--app-brand);
+    box-shadow: var(--app-shadow);
+}
+
+.data-table tbody tr {
+    transition: background-color 150ms ease-out;
+}
+
+.data-table tbody tr:hover {
+    background-color: var(--app-page);
+}

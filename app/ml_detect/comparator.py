@@ -97,6 +97,7 @@ CODES: dict[str, dict[str, str]] = {
     "MOVED":        {"code": "ERROR",   "label": "Перемещён"},
     "NOT_FOUND":    {"code": "ERROR",   "label": "Не найден"},
     "NEW_OBJECT":   {"code": "ERROR",   "label": "Новый светофор"},
+    "NOT_DETECTED": {"code": "WARNING", "label": "Не распознан моделью"},
 }
 
 THRESHOLDS: Thresholds = {
@@ -112,6 +113,8 @@ THRESHOLDS: Thresholds = {
     "k_def": 0.5,
     "consensus": 0.70,
     "edge_eps": 2.0,
+    "match_min": 0.20,  # минимальная оценка связи эталон-детекция
+    "miss_sim": 0.85,  # похожесть области: выше = детектор промахнулся, не поломка
 }
 
 RANK: dict[str, int] = {"OK": 0, "WARNING": 1, "ERROR": 2}
@@ -235,29 +238,69 @@ def _consensus(pairs: list[tuple[ReferenceObject, Detection, int]],
 
 def _match(refs: list[ReferenceObject], dets: list[Detection], thr: Thresholds
            ) -> tuple[list[tuple[ReferenceObject, Detection, int]], set[int]]:
-    """Сопоставление эталонных объектов с детекциями. (пары, использованные детекции)."""
-    pairs, used = [], set()
-    for r in refs:
+    """Сопоставление по лучшим парам всего кадра, а не по порядку эталонов."""
+    cands = []
+    for ri, r in enumerate(refs):
         rc = _center(r["box"])
-        diag = math.hypot(r["box"][2] - r["box"][0], r["box"][3] - r["box"][1])
-        rad = 2.5 * diag
+        rw = r["box"][2] - r["box"][0]
+        rh = r["box"][3] - r["box"][1]
+        diag = math.hypot(rw, rh)
+        rad = 2.0 * diag
         if r.get("mount") == "susp":
             tb = _tol_box(r["box"], r.get("k", thr["k_def"]))
             rad = max(rad, math.hypot(tb[2] - tb[0], tb[3] - tb[1]))
-        best, bs = None, -1.0
-        for i, d in enumerate(dets):
-            if i in used:
-                continue
+        for di, d in enumerate(dets):
             dc = _center(d["box"])
             dist = math.hypot(dc[0] - rc[0], dc[1] - rc[1])
             if dist > rad:
                 continue
-            s = 2 * _box_iou(r["box"], d["box"]) + math.exp(-dist / max(1.0, diag))
-            if s > bs:
-                best, bs = i, s
-        if best is not None:
-            used.add(best)
-            pairs.append((r, dets[best], best))
+            score = 2.0 * _box_iou(r["box"], d["box"]) + math.exp(-dist / max(1.0, diag))
+            if score < thr["match_min"]:
+                continue
+            cands.append((score, ri, di))
+
+    cands.sort(key=lambda c: -c[0])          # сильные пары занимают детекции первыми
+    used_r, used_d, pairs = set(), set(), []
+    for score, ri, di in cands:
+        if ri in used_r or di in used_d:
+            continue
+        used_r.add(ri)
+        used_d.add(di)
+        pairs.append((refs[ri], dets[di], di))
+    pairs.sort(key=lambda p: p[0]["box"][0])  # стабильный порядок вывода слева направо
+    return pairs, used_d
+
+
+def _reconcile(refs, dets, pairs, used, thr, shift):
+    """NOT_FOUND + NEW_OBJECT рядом и с похожей формой = один переместившийся объект."""
+    matched_r = {id(r) for r, _, _ in pairs}
+    unmatched_r = [r for r in refs if id(r) not in matched_r]
+    unmatched_d = [(i, d) for i, d in enumerate(dets) if i not in used]
+    for r in unmatched_r:
+        rc = _center(r["box"])
+        diag = math.hypot(r["box"][2] - r["box"][0], r["box"][3] - r["box"][1])
+        best, best_score = None, -1
+        for i, d in unmatched_d:
+            dc = _center(d["box"])
+            # расстояние после компенсации сдвига камеры
+            dist = math.hypot(dc[0] - shift[0] - rc[0], dc[1] - shift[1] - rc[1])
+            if dist > 3.0 * diag:
+                continue
+            # похожесть формы: IoU после центровки + близость пропорций
+            rm, dm = _mask(r, (10000, 10000)), _mask(d, (10000, 10000))
+            dm_c = _shift_mask(dm, round(rc[0] - dc[0]), round(rc[1] - dc[1]))
+            iou_c = _mask_iou(rm, dm_c)
+            rw = r["box"][2] - r["box"][0]; rh = r["box"][3] - r["box"][1]
+            dw = d["box"][2] - d["box"][0]; dh = d["box"][3] - d["box"][1]
+            asp_sim = 1.0 - abs(rw / max(rh, 1) - dw / max(dh, 1)) / max(rw / max(rh, 1), dw / max(dh, 1), 1e-6)
+            score = iou_c + 0.5 * asp_sim + math.exp(-dist / max(1, diag))
+            if score > best_score:
+                best, best_score = (i, d), score
+        if best is not None and best_score > 0.8:
+            i, d = best
+            used.add(i)
+            pairs.append((r, d, i))
+            unmatched_d = [(j, dd) for j, dd in unmatched_d if j != i]
     return pairs, used
 
 
@@ -276,6 +319,28 @@ def _not_found_reason(r: ReferenceObject, dets: list[Detection], frame: BGRImage
     if float(cv2.Laplacian(g, cv2.CV_64F).var()) < 25:
         return "размыто"
     return "объект отсутствует на кадре"
+
+
+def _crop_sim(ref: BGRImage, cur: BGRImage, box: Box, shift: Shift) -> float:
+    """Корреляция области эталона с текущим кадром после компенсации сдвига камеры."""
+    x1, y1, x2, y2 = map(int, box)
+    dx, dy = int(round(shift[0])), int(round(shift[1]))
+    a = ref[max(0, y1):y2, max(0, x1):x2]
+    H, W = cur.shape[:2]
+    bx1, by1, bx2, by2 = x1 + dx, y1 + dy, x2 + dx, y2 + dy
+    if a.size == 0 or bx1 < 0 or by1 < 0 or bx2 > W or by2 > H:
+        return 0.0
+    b = cur[by1:by2, bx1:bx2]
+    if b.shape != a.shape:
+        return 0.0
+    ga = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gb = cv2.cvtColor(b, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    ga -= ga.mean()
+    gb -= gb.mean()
+    na, nb = float(np.linalg.norm(ga)), float(np.linalg.norm(gb))
+    if na < 1e-6 or nb < 1e-6:
+        return 0.0
+    return float((ga * gb).sum() / (na * nb))
 
 
 def _decide(r: ReferenceObject, d: Detection, shape: tuple[int, ...],
@@ -363,10 +428,11 @@ def compare(reference: ImageSource, annotation: Annotation, frame: ImageSource, 
 
     shift = _consensus(pairs, thr)
     source = "consensus" if shift is not None else None
-    if shift is None and align and refs:
+    if shift is None and align and len(pairs) < 2:
         shift = _bg_shift(ref, cur, [r["box"] for r in refs] + [d["box"] for d in dets])
         source = "background" if shift is not None else None
     sh = shift if shift is not None else (0.0, 0.0)
+    pairs, used = _reconcile(refs, dets, pairs, used, thr, sh)
 
     cam_sub, cam_code = None, "OK"
     if shift is not None and ctype == "static":
@@ -385,10 +451,18 @@ def compare(reference: ImageSource, annotation: Annotation, frame: ImageSource, 
     for r in refs:
         if id(r) in matched_ids:
             continue
-        objects.append({"id": r.get("id"), "det_id": None,
-                        "code": CODES["NOT_FOUND"]["code"], "subtype": "NOT_FOUND",
-                        "reason": _not_found_reason(r, dets, cur),
-                        "box": r["box"], "metrics": {}})
+        sim = _crop_sim(ref, cur, r["box"], sh)
+        if sim >= thr["miss_sim"]:
+            objects.append({"id": r.get("id"), "det_id": None,
+                            "code": CODES["NOT_DETECTED"]["code"],
+                            "subtype": "NOT_DETECTED",
+                            "reason": f"модель не распознала объект, область без изменений (corr {sim:.2f})",
+                            "box": r["box"], "metrics": {"crop_corr": round(sim, 3)}})
+        else:
+            objects.append({"id": r.get("id"), "det_id": None,
+                            "code": CODES["NOT_FOUND"]["code"], "subtype": "NOT_FOUND",
+                            "reason": _not_found_reason(r, dets, cur),
+                            "box": r["box"], "metrics": {"crop_corr": round(sim, 3)}})
     for i, d in enumerate(dets):
         if i in used:
             continue
@@ -406,13 +480,30 @@ def compare(reference: ImageSource, annotation: Annotation, frame: ImageSource, 
             "objects": objects}
 
 
-def draw_result(frame: ImageSource, result: CompareResult) -> BGRImage:
-    """Рисует разметку с кодами прямо из выхода compare. Вход не мутирует."""
+def draw_result(frame, result, annotation=None):
+    """Рисует разметку с кодами. Для подвесных объектов рисует рамку допуска."""
     img = load_image(frame).copy()
+    # карта допусков из аннотации, если передана
+    tol_map = {}
+    if annotation:
+        for o in annotation.get("objects", []):
+            if o.get("mount") == "susp":
+                k = o.get("k", THRESHOLDS["k_def"])
+                tol_map[o.get("id")] = _tol_box(o["box"], k)
     for o in result["objects"]:
         col = SEV_COLOR.get(o["code"], (200, 200, 200))
         x1, y1, x2, y2 = map(int, o["box"])
-        if o["subtype"] == "NOT_FOUND":
+        # вторая рамка допуска для подвесного
+        tb = tol_map.get(o.get("id"))
+        if tb:
+            tx1, ty1, tx2, ty2 = map(int, tb)
+            for t in range(tx1, tx2, 10):
+                cv2.line(img, (t, ty1), (min(t + 5, tx2), ty1), (0, 200, 255), 1)
+                cv2.line(img, (t, ty2), (min(t + 5, tx2), ty2), (0, 200, 255), 1)
+            for t in range(ty1, ty2, 10):
+                cv2.line(img, (tx1, t), (tx1, min(t + 5, ty2)), (0, 200, 255), 1)
+                cv2.line(img, (tx2, t), (tx2, min(t + 5, ty2)), (0, 200, 255), 1)
+        if o["subtype"] in ("NOT_FOUND", "NOT_DETECTED"):
             for t in range(x1, x2, 8):
                 cv2.line(img, (t, y1), (min(t + 4, x2), y1), col, 2)
                 cv2.line(img, (t, y2), (min(t + 4, x2), y2), col, 2)

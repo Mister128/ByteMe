@@ -18,6 +18,7 @@ datasets/
 runs/
 outputs/
 staticfiles/
+media/
 
 # Model weights
 *.pt

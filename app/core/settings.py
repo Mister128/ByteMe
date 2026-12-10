@@ -29,10 +29,6 @@ INSTALLED_APPS = [
     # Tailwind
     'tailwind',
     'theme',
-    
-    # Project apps
-    'cameras',
-    'monitoring'
 
     'cameras.apps.CamerasConfig',
     'ml_detect.apps.MlDetectConfig',

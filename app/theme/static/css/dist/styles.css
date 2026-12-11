@@ -10,7 +10,6 @@
     monospace;
     --color-red-600: oklch(57.7% 0.245 27.325);
     --color-orange-600: oklch(64.6% 0.222 41.116);
-    --color-yellow-600: oklch(68.1% 0.162 75.834);
     --color-slate-500: oklch(55.4% 0.046 257.417);
     --color-gray-50: oklch(98.5% 0.002 247.839);
     --color-black: #000;
@@ -25,7 +24,6 @@
     --text-5xl: 3rem;
     --text-5xl--line-height: 1;
     --font-weight-medium: 500;
-    --font-weight-semibold: 600;
     --tracking-normal: 0em;
     --leading-normal: 1.5;
     --radius-lg: 0.5rem;
@@ -577,6 +575,12 @@ body {
 .page-heading p {
   margin-top: 7px;
 }
+.heading-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 .site-header .nav-link {
   position: relative;
   border-radius: 0;
@@ -739,7 +743,7 @@ body {
 .saved-reference {
   overflow: hidden;
   max-width: 900px;
-  margin: 14px 0 20px;
+  margin: 14px auto 20px;
   border: 1px solid var(--app-outline);
   border-radius: var(--app-radius);
   background: var(--app-page);
@@ -965,7 +969,7 @@ body {
 .text-link:hover, .back-link:hover {
   text-decoration: underline;
 }
-.btn-primary, .btn-secondary {
+.btn-primary, .btn-secondary, .btn-danger {
   display: inline-flex;
   min-height: 42px;
   align-items: center;
@@ -1000,6 +1004,24 @@ body {
 }
 .btn-secondary:hover {
   border-color: var(--app-brand);
+}
+.btn-danger {
+  border-color: #dc2626;
+  background: transparent;
+  color: #dc2626;
+}
+.btn-danger:hover {
+  background: #dc2626;
+  color: #fff;
+}
+:root[data-theme="dark"] .btn-danger {
+  border-color: #f87171;
+  color: #f87171;
+}
+:root[data-theme="dark"] .btn-danger:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
 }
 .card {
   border-radius: var(--app-radius);

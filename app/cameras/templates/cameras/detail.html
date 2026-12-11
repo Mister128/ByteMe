@@ -30,9 +30,18 @@
             </div>
         </div>
 
-        <a href="{% url 'cameras:edit' camera.pk %}" class="btn-secondary">
-            Настройки камеры
-        </a>
+        <div class="heading-actions">
+    <a href="{% url 'cameras:edit' camera.pk %}" class="btn-secondary">
+        Настройки камеры
+    </a>
+
+    <form method="post"
+          action="{% url 'cameras:delete' camera.pk %}"
+          onsubmit="return confirm('Удалить камеру №{{ camera.pk }}? Все кадры и эталон будут потеряны. Это действие необратимо.');">
+        {% csrf_token %}
+        <button type="submit" class="btn-danger">Удалить</button>
+    </form>
+</div>
     </div>
 
     <section class="content-section animate-enter" style="--item-index: 0">

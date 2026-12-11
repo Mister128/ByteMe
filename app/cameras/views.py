@@ -155,6 +155,16 @@ def detail(request, pk):
         "has_reference": bool(camera.reference_image),
     })
 
+def delete(request, pk):
+    camera = get_object_or_404(Camera, pk=pk)
+    
+    if request.method == "POST":
+        camera.delete()
+        messages.success(request, "Камера успешно удалена.")
+        return redirect('cameras:index')
+        
+    return render(request, 'cameras/camera_confirm_delete.html', {'camera': camera})
+
 
 @require_POST
 def detect_reference_view(request, pk):

@@ -1,0 +1,121 @@
+/* Responsive layout */
+
+@media (max-width: 900px) {
+    .camera-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .workflow-controls {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .workflow-controls > button {
+        grid-column: 1 / -1;
+    }
+
+    .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .page-container {
+        padding: 22px 16px 40px;
+    }
+
+    .page-heading {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .page-heading > .btn-primary,
+    .page-heading > .btn-secondary {
+        align-self: flex-start;
+    }
+
+    .camera-grid,
+    .stats-grid,
+    .image-comparison {
+        grid-template-columns: 1fr;
+    }
+
+    .content-section,
+    .form-card {
+        padding: 16px;
+    }
+
+    .workflow-controls {
+        grid-template-columns: 1fr;
+    }
+
+    .workflow-controls > button {
+        grid-column: auto;
+    }
+
+    .detection-row {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .detection-settings {
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+
+    .detection-settings .form-field {
+        flex: 1;
+        min-width: 130px;
+    }
+
+    .upload-shot-form,
+    .filter-bar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .filter-bar .form-field {
+        width: 100%;
+    }
+
+    .shot-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+    }
+
+    .shot-row .text-link {
+        justify-self: start;
+    }
+
+    .header-container {
+        padding-right: 16px;
+        padding-left: 16px;
+    }
+
+    .header-actions {
+        justify-content: space-between;
+    }
+
+    .header-nav {
+        gap: 0;
+    }
+
+    .nav-link {
+        padding: 8px 10px;
+    }
+
+    .theme-controls {
+        padding-left: 8px;
+    }
+}
+
+@media (max-width: 640px) {
+    .monitoring-page .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        row-gap: 16px;
+    }
+
+    .monitoring-page .stat-card:nth-child(3) {
+        padding-left: 0;
+        border-left: 0;
+    }
+}

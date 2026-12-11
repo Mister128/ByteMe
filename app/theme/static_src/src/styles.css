@@ -1,7 +1,11 @@
 @import "tailwindcss";
 @import "./themes.css";
-@import "./components.css";
 @import "./animations.css";
+@import "./layout.css";
+@import "./cameras.css";
+@import "./components.css";
+@import "./monitoring.css";
+@import "./responsive.css";
 
 /**
   * A catch-all path to Django template files, JavaScript, and Python files

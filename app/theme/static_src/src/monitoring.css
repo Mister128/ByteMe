@@ -1,0 +1,181 @@
+/* Statistics */
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin: 24px 0;
+}
+
+.stat-card {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 18px;
+    border: 1px solid var(--app-outline);
+    border-radius: var(--app-radius);
+    background: var(--app-surface);
+    box-shadow: none;
+}
+
+.stat-card strong {
+    font-size: 1.8rem;
+    line-height: 1;
+}
+
+.stat-label {
+    color: var(--app-muted);
+    font-size: .88rem;
+}
+
+.stat-card-warning strong {
+    color: #d97706;
+}
+
+.stat-card-error strong {
+    color: #dc2626;
+}
+
+/* Filters and metadata */
+
+.filter-bar {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+}
+
+.filter-bar .form-field {
+    min-width: 180px;
+}
+
+/* Monitoring page */
+
+.monitoring-page .page-heading {
+    margin-bottom: 20px;
+}
+
+.monitoring-page .page-heading h1 {
+    font-size: 1.65rem;
+}
+
+.monitoring-page .page-heading p {
+    margin-top: 4px;
+    font-size: .875rem;
+}
+
+.monitoring-page .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    margin: 20px 0;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--app-outline);
+}
+
+.monitoring-page .stat-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 20px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.monitoring-page .stat-card:first-child {
+    padding-left: 0;
+}
+
+.monitoring-page .stat-card + .stat-card {
+    border-left: 1px solid var(--app-outline);
+}
+
+.monitoring-page .stat-card:hover {
+    transform: none;
+    box-shadow: none;
+}
+
+.monitoring-page .stat-card strong {
+    font-size: 1.65rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.monitoring-page .stat-label {
+    font-size: .85rem;
+}
+
+.monitoring-page .content-section {
+    margin-top: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.monitoring-page .section-heading {
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+
+.monitoring-page .section-heading h2 {
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+
+.monitoring-page .filter-bar {
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.monitoring-page .filter-bar .form-control,
+.monitoring-page .filter-bar .btn-primary,
+.monitoring-page .filter-bar .btn-secondary {
+    min-height: 36px;
+    padding: 8px 12px;
+    border-radius: var(--app-radius);
+    font-size: .85rem;
+}
+
+.monitoring-page .table-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--app-outline);
+    border-radius: var(--app-radius);
+    background: var(--app-surface);
+}
+
+.monitoring-page .data-table {
+    min-width: 860px;
+    font-size: .875rem;
+}
+
+.monitoring-page .data-table th {
+    background: var(--app-page);
+}
+
+.monitoring-page .data-table th,
+.monitoring-page .data-table td {
+    padding: 10px 12px;
+}
+
+.monitoring-page .status {
+    padding: 0;
+    background: transparent;
+    font-size: .78rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.monitoring-page .status::before {
+    width: 6px;
+    height: 6px;
+    flex-shrink: 0;
+}
+
+.monitoring-page .empty-state {
+    padding: 12px 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}

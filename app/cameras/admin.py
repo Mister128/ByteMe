@@ -24,6 +24,8 @@ class CameraAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "address",
+        "latitude",
+        "longitude",
         "type",
         "is_active",
         "reference_created_at",
@@ -45,6 +47,15 @@ class CameraAdmin(admin.ModelAdmin):
                     "address",
                     "type",
                     "is_active",
+                ),
+            },
+        ),
+        (
+            "Местоположение",
+            {
+                "fields": (
+                    "latitude",
+                    "longitude",
                 ),
             },
         ),

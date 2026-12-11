@@ -1,5 +1,6 @@
 import json
 import tempfile
+from decimal import Decimal
 from unittest.mock import patch
 
 import numpy as np
@@ -41,6 +42,72 @@ class CameraWorkflowTests(TestCase):
         self.assertTrue(
             Camera.objects.filter(address="Новый перекрёсток").exists()
         )
+
+    def test_camera_can_be_created_with_map_coordinates(self):
+        response = self.client.post(reverse("cameras:create"), {
+            "address": "Перекрёсток с координатами",
+            "latitude": "55.751244",
+            "longitude": "37.618423",
+            "type": Camera.CameraType.STATIC,
+            "is_active": "on",
+        })
+
+        self.assertEqual(response.status_code, 302)
+        camera = Camera.objects.get(address="Перекрёсток с координатами")
+        self.assertEqual(camera.latitude, Decimal("55.751244"))
+        self.assertEqual(camera.longitude, Decimal("37.618423"))
+
+    def test_camera_map_summary_reports_located_and_unlocated_cameras(self):
+        Camera.objects.create(
+            address="Камера на карте",
+            latitude=Decimal("55.751244"),
+            longitude=Decimal("37.618423"),
+        )
+
+        response = self.client.get(reverse("cameras:map_data"), {"summary": "1"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["located_count"], 1)
+        self.assertEqual(response.json()["unlocated_count"], 1)
+        self.assertEqual(response.json()["bounds"]["south"], 55.751244)
+
+    def test_camera_map_groups_dense_camera_locations(self):
+        Camera.objects.create(
+            address="Камера 1",
+            latitude=Decimal("55.751244"),
+            longitude=Decimal("37.618423"),
+        )
+        Camera.objects.create(
+            address="Камера 2",
+            latitude=Decimal("55.751300"),
+            longitude=Decimal("37.618500"),
+        )
+
+        response = self.client.get(reverse("cameras:map_data"), {
+            "south": "55.7",
+            "north": "55.8",
+            "west": "37.5",
+            "east": "37.7",
+            "zoom": "12",
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["camera_count"], 2)
+        self.assertEqual(len(response.json()["features"]), 1)
+        self.assertEqual(response.json()["features"][0]["kind"], "cluster")
+        self.assertEqual(response.json()["features"][0]["count"], 2)
+
+    def test_camera_list_is_paginated(self):
+        Camera.objects.bulk_create([
+            Camera(address=f"Камера {number}")
+            for number in range(25)
+        ])
+
+        response = self.client.get(reverse("cameras:index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["cameras"]), 24)
+        self.assertEqual(response.context["page_obj"].paginator.num_pages, 2)
 
     def test_annotation_uses_number_and_suspension_tolerance(self):
         TrafficLight.objects.create(

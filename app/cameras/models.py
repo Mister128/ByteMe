@@ -1,6 +1,7 @@
 import uuid
 from pathlib import Path
 
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -28,6 +29,26 @@ class Camera(models.Model):
     address = models.CharField(
         "Адрес перекрёстка",
         max_length=255,
+    )
+
+    latitude = models.DecimalField(
+        "Широта",
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+        help_text="Координата точки установки камеры. Можно выбрать на карте.",
+    )
+
+    longitude = models.DecimalField(
+        "Долгота",
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+        help_text="Координата точки установки камеры. Можно выбрать на карте.",
     )
 
     type = models.CharField(
@@ -65,9 +86,16 @@ class Camera(models.Model):
         verbose_name = "Камера"
         verbose_name_plural = "Камеры"
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["latitude", "longitude"], name="camera_lat_lon_idx"),
+        ]
 
     def __str__(self) -> str:
         return self.address
+
+    @property
+    def has_location(self) -> bool:
+        return self.latitude is not None and self.longitude is not None
 
     def save(self, *args, **kwargs):
         """

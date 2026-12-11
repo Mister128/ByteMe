@@ -1,6 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}{{ page_title }} | Traffic Light Lab{% endblock %}
+
+{% block styles %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+{% endblock %}
 
 {% block content %}
     <a href="{% if camera %}{% url 'cameras:detail' camera.pk %}{% else %}{% url 'cameras:index' %}{% endif %}" class="back-link">← Назад</a>
@@ -17,6 +22,36 @@
                 {{ form.address.label_tag }}
                 {{ form.address }}
                 {{ form.address.errors }}
+            </div>
+
+            <div class="camera-location-editor">
+                <div>
+                    <h2>Местоположение камеры</h2>
+                    <p class="field-help">Найдите нужное место на карте и нажмите на него. Маркер можно перетащить. Координаты также можно ввести вручную.</p>
+                </div>
+                <div
+                    id="camera-location-map"
+                    class="camera-location-map"
+                    data-latitude="{{ form.latitude.value|default_if_none:'' }}"
+                    data-longitude="{{ form.longitude.value|default_if_none:'' }}"
+                    aria-label="Выбор местоположения камеры"
+                ></div>
+                <div>
+                    <button type="button" id="camera-location-clear" class="btn-secondary">Сбросить точку</button>
+                </div>
+                <div class="coordinate-grid">
+                    <div class="form-field">
+                        {{ form.latitude.label_tag }}
+                        {{ form.latitude }}
+                        {{ form.latitude.errors }}
+                    </div>
+                    <div class="form-field">
+                        {{ form.longitude.label_tag }}
+                        {{ form.longitude }}
+                        {{ form.longitude.errors }}
+                    </div>
+                </div>
+                <p class="field-help">Координаты необязательны для сохранения камеры, но без них камера не будет отображаться на общей карте.</p>
             </div>
 
             <div class="form-field">
@@ -41,4 +76,9 @@
             </div>
         </form>
     </section>
+{% endblock %}
+
+{% block scripts %}
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="{% static 'js/camera-location.js' %}"></script>
 {% endblock %}

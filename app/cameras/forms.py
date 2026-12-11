@@ -3,6 +3,10 @@ from django import forms
 from .models import Camera
 
 
+class TrafficLightToleranceForm(forms.Form):
+    tolerance_k = forms.FloatField(min_value=0.05, max_value=2.0)
+
+
 class CameraForm(forms.ModelForm):
     class Meta:
         model = Camera

@@ -212,6 +212,18 @@
     width: 130px !important;
 }
 
+/* Reference light settings */
+
+.tolerance-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.tolerance-form .form-control {
+    width: 100px;
+}
+
 /* Frame uploads */
 
 .upload-shot-form {

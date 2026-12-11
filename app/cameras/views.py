@@ -35,7 +35,7 @@ from ml_detect.comparator import compare, draw_result
 from ml_detect.detector import detect_reference, load_image, to_jpeg
 from monitoring.models import Shot
 
-from .forms import CameraForm
+from .forms import CameraForm, TrafficLightToleranceForm
 from .models import Camera, TrafficLight
 
 logger = logging.getLogger(__name__)
@@ -323,6 +323,27 @@ def delete(request, pk):
         return redirect('cameras:index')
         
     return render(request, 'cameras/camera_confirm_delete.html', {'camera': camera})
+
+
+@require_POST
+def update_tolerance(request, pk, light_pk):
+    light = get_object_or_404(
+        TrafficLight,
+        pk=light_pk,
+        camera_id=pk,
+        is_active=True,
+        mount=TrafficLight.Mount.SUSP,
+    )
+    form = TrafficLightToleranceForm(request.POST)
+
+    if form.is_valid():
+        light.tolerance_k = form.cleaned_data["tolerance_k"]
+        light.save(update_fields=["tolerance_k"])
+        messages.success(request, f"Допуск светофора #{light.number} сохранён.")
+    else:
+        messages.error(request, "Введите допуск качания от 0.05 до 2.0.")
+
+    return redirect(reverse("cameras:detail", args=[pk]) + "#reference-lights")
 
 
 @require_POST

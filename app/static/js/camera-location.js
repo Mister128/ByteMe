@@ -28,6 +28,8 @@
         hasInitialPosition ? 16 : 2
     );
 
+    map.attributionControl.setPrefix('');
+
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         referrerPolicy: "strict-origin-when-cross-origin",

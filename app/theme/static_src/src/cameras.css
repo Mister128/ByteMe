@@ -126,7 +126,7 @@
 .saved-reference {
     overflow: hidden;
     max-width: 900px;
-    margin: 14px 0 20px;
+    margin: 14px auto 20px;
     border: 1px solid var(--app-outline);
     border-radius: var(--app-radius);
     background: var(--app-page);

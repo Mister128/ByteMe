@@ -133,6 +133,13 @@ body {
     margin-top: 7px;
 }
 
+.heading-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
 /* Header navigation */
 
 .site-header .nav-link {

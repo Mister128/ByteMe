@@ -98,7 +98,8 @@
 /* Buttons */
 
 .btn-primary,
-.btn-secondary {
+.btn-secondary,
+.btn-danger {
     display: inline-flex;
     min-height: 42px;
     align-items: center;
@@ -138,6 +139,28 @@
 
 .btn-secondary:hover {
     border-color: var(--app-brand);
+}
+
+.btn-danger {
+    border-color: #dc2626;
+    background: transparent;
+    color: #dc2626;
+}
+
+.btn-danger:hover {
+    background: #dc2626;
+    color: #fff;
+}
+
+:root[data-theme="dark"] .btn-danger {
+    border-color: #f87171;
+    color: #f87171;
+}
+
+:root[data-theme="dark"] .btn-danger:hover {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #fff;
 }
 
 /* Content sections */

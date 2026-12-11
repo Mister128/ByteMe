@@ -60,6 +60,67 @@ class CameraWorkflowTests(TestCase):
         self.assertEqual(item["k"], 0.8)
         self.assertEqual(item["mount"], "susp")
 
+    def test_reference_tolerance_is_displayed_and_editable(self):
+        light = self._create_tolerance_light()
+        response = self.client.get(reverse("cameras:detail", args=[self.camera.pk]))
+        self.assertContains(response, 'value="0.75"')
+        self.assertContains(response, reverse("cameras:update_tolerance", args=[self.camera.pk, light.pk]))
+
+        response = self.client.post(
+            reverse("cameras:update_tolerance", args=[self.camera.pk, light.pk]),
+            {"tolerance_k": "1.25"},
+        )
+        self.assertRedirects(
+            response,
+            reverse("cameras:detail", args=[self.camera.pk]) + "#reference-lights",
+        )
+        light.refresh_from_db()
+        self.assertEqual(light.tolerance_k, 1.25)
+        self.assertEqual(self.camera.annotation_for_compare()["objects"][0]["k"], 1.25)
+        self.assertEqual(light.box, [10, 20, 40, 90])
+
+    def test_invalid_tolerance_is_not_saved(self):
+        light = self._create_tolerance_light()
+        url = reverse("cameras:update_tolerance", args=[self.camera.pk, light.pk])
+        for value in ("", "abc", "0.01", "2.1", "NaN", "inf"):
+            with self.subTest(value=value):
+                self.assertEqual(self.client.post(url, {"tolerance_k": value}).status_code, 302)
+                light.refresh_from_db()
+                self.assertEqual(light.tolerance_k, 0.75)
+
+    def test_tolerance_update_requires_post(self):
+        light = self._create_tolerance_light()
+        url = reverse("cameras:update_tolerance", args=[self.camera.pk, light.pk])
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+    def test_tolerance_update_cannot_modify_other_camera(self):
+        light = self._create_tolerance_light()
+        other = Camera.objects.create(address="Другой перекрёсток")
+        url = reverse("cameras:update_tolerance", args=[other.pk, light.pk])
+        self.assertEqual(self.client.post(url, {"tolerance_k": "1.25"}).status_code, 404)
+        light.refresh_from_db()
+        self.assertEqual(light.tolerance_k, 0.75)
+
+    def test_pole_tolerance_is_read_only(self):
+        light = self._create_tolerance_light(mount=TrafficLight.Mount.POLE)
+        response = self.client.get(reverse("cameras:detail", args=[self.camera.pk]))
+        self.assertContains(response, "<td>&mdash;</td>", html=True)
+        url = reverse("cameras:update_tolerance", args=[self.camera.pk, light.pk])
+        self.assertNotContains(response, url)
+        self.assertEqual(self.client.post(url, {"tolerance_k": "1.25"}).status_code, 404)
+        light.refresh_from_db()
+        self.assertEqual(light.tolerance_k, 0.75)
+
+    def _create_tolerance_light(self, mount=TrafficLight.Mount.SUSP):
+        return TrafficLight.objects.create(
+            camera=self.camera,
+            number=1,
+            box=[10, 20, 40, 90],
+            kind=TrafficLight.Kind.CAR,
+            mount=mount,
+            tolerance_k=0.75,
+        )
+
     @override_settings(TL_MAX_UPLOAD_BYTES=5 * 1024 * 1024)
     def test_reference_detection_and_confirmation_save_real_data(self):
         image_bytes = to_jpeg(make_image())

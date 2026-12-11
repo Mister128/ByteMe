@@ -62,6 +62,10 @@ class Metrics(TypedDict, total=False):
     outside_ref: bool
     outside_tol: bool
     crop_corr: float
+    w_ratio: float
+    h_ratio: float
+    door: float
+    tex_corr: float | None
 
 
 class ObjectResult(TypedDict):
@@ -102,6 +106,9 @@ CODES: dict[str, dict[str, str]] = {
     "MOVED":        {"code": "ERROR",   "label": "Перемещён"},
     "NOT_FOUND":    {"code": "ERROR",   "label": "Не найден"},
     "NEW_OBJECT":   {"code": "ERROR",   "label": "Новый светофор"},
+    "YAW": {"code": "ERROR", "label": "Разворот вокруг оси"},
+    "DOOR_OPEN": {"code": "ERROR", "label": "Открыта дверца"},
+    "REPLACED": {"code": "ERROR", "label": "Заменён"},
 }
 
 THRESHOLDS: Thresholds = {
@@ -120,6 +127,12 @@ THRESHOLDS: Thresholds = {
     "match_min": 0.20,       # минимальная оценка связи эталон-детекция
     "miss_sim": 0.85,        # корреляция области выше = промах детектора, не поломка
     "ignore_margin": 24.0,   # px, запас игнор-зоны до оценки сдвига камеры
+    "min_side_geom": 22.0,  # px, ниже этого мелкие объекты не судим по форме
+    "yaw_h_tol": 0.20,  # высота сохранилась в пределах 20%
+    "yaw_w_max": 0.65,  # ширина упала до 65% и меньше = ушёл в профиль
+    "door_min": 0.04,  # доля площади выступающей панели, от
+    "door_max": 0.45,  # до
+    "replace_corr": 0.35,  # корреляция текстуры ниже = заменён
 }
 
 RANK: dict[str, int] = {"OK": 0, "WARNING": 1, "ERROR": 2}
@@ -344,6 +357,51 @@ def _not_found_reason(r: ReferenceObject, dets: list[Detection], frame: BGRImage
     return "объект отсутствует на кадре"
 
 
+def _wh(box: Box) -> tuple[float, float]:
+    return float(box[2] - box[0]), float(box[3] - box[1])
+
+
+def _door_panel(rm: Mask, dm_c: Mask, rbox: Box, thr: Thresholds) -> float:
+    """Доля площади выступающей панели у края корпуса. 0, если на дверцу не похоже."""
+    extra = cv2.bitwise_and(dm_c, cv2.bitwise_not(rm))
+    n, _, stats, _ = cv2.connectedComponentsWithStats(extra, 8)
+    if n <= 1:
+        return 0.0
+    rarea = max(1, cv2.countNonZero(rm))
+    rw, rh = _wh(rbox)
+    best = 0.0
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        frac = area / rarea
+        if not thr["door_min"] <= frac <= thr["door_max"]:
+            continue
+        touch = (x <= rbox[0] + 4) or (x + w >= rbox[2] - 4)
+        if touch and h >= 0.25 * rh and w <= 0.8 * rw:
+            best = max(best, frac)
+    return best
+
+
+def _pair_corr(ref: BGRImage, cur: BGRImage, rbox: Box, dbox: Box,
+               size: tuple[int, int] = (48, 96)) -> float | None:
+    """Корреляция текстуры двух кропов. None, если текстуры нет (плоская область)."""
+    x1, y1, x2, y2 = map(int, rbox)
+    a = ref[max(0, y1):y2, max(0, x1):x2]
+    u1, v1, u2, v2 = map(int, dbox)
+    b = cur[max(0, v1):v2, max(0, u1):u2]
+    if a.size == 0 or b.size == 0:
+        return None
+    ga = cv2.cvtColor(cv2.resize(a, size), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gb = cv2.cvtColor(cv2.resize(b, size), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    if float(ga.std()) < 6.0 or float(gb.std()) < 6.0:
+        return None
+    ga -= ga.mean()
+    gb -= gb.mean()
+    na, nb = float(np.linalg.norm(ga)), float(np.linalg.norm(gb))
+    if na < 1e-6 or nb < 1e-6:
+        return None
+    return float((ga * gb).sum() / (na * nb))
+
+
 def _crop_sim(ref: BGRImage, cur: BGRImage, box: Box, shift: Shift) -> float:
     """Корреляция области эталона с текущим кадром после компенсации сдвига камеры."""
     x1, y1, x2, y2 = map(int, box)
@@ -367,7 +425,8 @@ def _crop_sim(ref: BGRImage, cur: BGRImage, box: Box, shift: Shift) -> float:
 
 
 def _decide(r: ReferenceObject, d: Detection, shape: tuple[int, ...],
-            thr: Thresholds, shift: Shift) -> tuple[str, Metrics]:
+            thr: Thresholds, shift: Shift,
+            ref: BGRImage, cur: BGRImage) -> tuple[str, Metrics]:
     """(подтип события, метрики) для одной сопоставленной пары."""
     rm, dm = _mask(r, shape), _mask(d, shape)
     rc, dc = _center(r["box"]), _center(d["box"])
@@ -389,12 +448,26 @@ def _decide(r: ReferenceObject, d: Detection, shape: tuple[int, ...],
                        thr["edge_eps"]) if susp else out_ref
     iou_thr = thr["iou_broken_susp"] if susp else thr["iou_broken"]
 
+    rw, rh = _wh(r["box"])
+    dw, dh = _wh(d["box"])
+    w_ratio = dw / max(rw, 1.0)
+    h_ratio = dh / max(rh, 1.0)
+    geom_ok = min_side >= thr["min_side_geom"]
+    door = _door_panel(rm, dm_c, r["box"], thr) if geom_ok else 0.0
+    kind_r = str(r.get("kind") or "").lower()
+    kind_d = str(d.get("name") or "").lower()
+    kind_change = bool(kind_r and kind_d and kind_r != kind_d)
+
     if ang >= thr["rotation_alert"]:
         sub = "ROTATION"
     elif ang >= thr["angle_alert"]:
         sub = "TILT"
-    elif prop >= thr["prop_thr"]:
+    elif geom_ok and abs(h_ratio - 1.0) <= thr["yaw_h_tol"] and w_ratio <= thr["yaw_w_max"]:
+        sub = "YAW"
+    elif prop >= thr["prop_thr"] or kind_change:
         sub = "TYPE_CHANGE"
+    elif door > 0:
+        sub = "DOOR_OPEN"
     elif iou_c <= iou_thr:
         sub = "BROKEN"
     elif frac >= thr["shift_alert"]:
@@ -416,13 +489,20 @@ def _decide(r: ReferenceObject, d: Detection, shape: tuple[int, ...],
     else:
         sub = "OK"
 
+    corr = _pair_corr(ref, cur, r["box"], d["box"]) if geom_ok else None
+    if sub == "OK" and corr is not None and corr < thr["replace_corr"]:
+        sub = "REPLACED"
+
     metrics: Metrics = {
         "dx": round(float(dx), 1), "dy": round(float(dy), 1),
         "disp": round(float(disp), 1), "frac": round(float(frac), 3),
         "angle": round(float(ang), 1), "prop": round(float(prop), 1),
         "iou": round(float(_mask_iou(rm, dm)), 3),
         "iou_centered": round(float(iou_c), 3),
-        "outside_ref": bool(out_ref), "outside_tol": bool(out_tol)}
+        "outside_ref": bool(out_ref), "outside_tol": bool(out_tol),
+        "w_ratio": round(w_ratio, 3), "h_ratio": round(h_ratio, 3),
+        "door": round(float(door), 3),
+        "tex_corr": None if corr is None else round(corr, 3)}
     return sub, metrics
 
 
@@ -479,7 +559,7 @@ def compare(reference: ImageSource, annotation: Annotation, frame: ImageSource, 
     matched_ids = set()
     for r, d, di in pairs:
         matched_ids.add(id(r))
-        sub, metrics = _decide(r, d, cur.shape, thr, sh)
+        sub, metrics = _decide(r, d, cur.shape, thr, sh, ref, cur)
         objects.append({"id": r.get("id"), "det_id": d["id"],
                         "code": CODES[sub]["code"],
                         "subtype": None if sub == "OK" else sub,

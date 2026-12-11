@@ -153,5 +153,63 @@ class TestDraw(unittest.TestCase):
         self.assertTrue(np.array_equal(IMG, before))
 
 
+class TestIgnored(unittest.TestCase):
+    def _run(self, objs, dets, ignored, ctype="static"):
+        a = {"camera_type": ctype, "objects": objs,
+             "ignored": [{"box": b} for b in ignored]}
+        with mock.patch.object(C, "detect", return_value=dets):
+            return C.compare(IMG, a, IMG)
+
+    def test_phantom_suppressed(self):
+        r = self._run([obj(1, [100, 100, 140, 220])],
+                      [det(1, [100, 100, 140, 220]), det(2, [400, 100, 440, 220])],
+                      [[400, 100, 440, 220]])
+        self.assertEqual(r["code"], "OK")
+        self.assertEqual(len(r["objects"]), 1)
+
+    def test_phantom_near_real_does_not_steal(self):
+        r = self._run([obj(1, [100, 100, 140, 220])],
+                      [det(1, [100, 100, 140, 220]), det(2, [150, 100, 190, 220])],
+                      [[150, 100, 190, 220]])
+        self.assertEqual(r["objects"][0]["code"], "OK")
+        self.assertEqual(len(r["objects"]), 1)
+
+    def test_phantom_with_camera_shift(self):
+        r = self._run(
+            [obj(1, [100, 100, 140, 220]), obj(2, [250, 100, 290, 220])],
+            [det(1, [118, 88, 158, 208]), det(2, [268, 88, 308, 208]),
+             det(3, [418, 88, 458, 208])],
+            [[400, 100, 440, 220]], ctype="suspended")
+        self.assertEqual(r["code"], "OK")
+
+    def test_real_new_object_still_flagged(self):
+        r = self._run([obj(1, [100, 100, 140, 220])],
+                      [det(1, [100, 100, 140, 220]), det(2, [600, 100, 640, 220])],
+                      [[400, 100, 440, 220]])
+        self.assertEqual(r["code"], "ERROR")
+        self.assertEqual(r["objects"][1]["subtype"], "NEW_OBJECT")
+
+class TestNewDefects(unittest.TestCase):
+    def test_yaw_profile(self):
+        r = run([obj(1, [100, 100, 140, 220])], [det(1, [110, 100, 130, 220])])
+        self.assertEqual(r["objects"][0]["subtype"], "YAW")
+
+    def test_door_open(self):
+        r = run([obj(1, [100, 100, 140, 220])], [det(1, [88, 100, 140, 220])])
+        self.assertEqual(r["objects"][0]["subtype"], "DOOR_OPEN")
+
+    def test_replaced_same_shape(self):
+        rng = np.random.default_rng(11)
+        ref, cur = IMG.copy(), IMG.copy()
+        ref[100:220, 100:140] = rng.integers(0, 255, (120, 40, 3), dtype=np.uint8)
+        cur[100:220, 100:140] = rng.integers(0, 255, (120, 40, 3), dtype=np.uint8)
+        r = run([obj(1, [100, 100, 140, 220])], [det(1, [100, 100, 140, 220])],
+                ref=ref, cur=cur)
+        self.assertEqual(r["objects"][0]["subtype"], "REPLACED")
+
+    def test_flat_crop_not_replaced(self):
+        r = run([obj(1, [100, 100, 140, 220])], [det(1, [100, 100, 140, 220])])
+        self.assertEqual(r["objects"][0]["code"], "OK")
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,7 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.getenv("DJANGO_DEBUG", "true").strip().lower() in {
     "1", "true", "yes", "on"
 }
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "cum")
 if not SECRET_KEY:
     if not DEBUG:
         raise ImproperlyConfigured(

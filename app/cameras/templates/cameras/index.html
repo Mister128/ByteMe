@@ -1,6 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Камеры | Traffic Light Lab{% endblock %}
+
+{% block styles %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+{% endblock %}
 
 {% block content %}
     <div class="page-heading">
@@ -9,6 +14,39 @@
             <p class="text-muted">Камеры наблюдения, эталонные кадры и последние результаты проверки.</p>
         </div>
         <a href="{% url 'cameras:create' %}" class="btn-primary">Добавить камеру</a>
+    </div>
+
+    <section class="content-section camera-map-section">
+        <div class="section-heading">
+            <div>
+                <h2>Карта камер</h2>
+                <p class="text-muted">Выберите маркер, чтобы открыть соответствующую камеру. Группы объединяются при уменьшении масштаба.</p>
+            </div>
+            <span class="pill">Обновление по видимой области</span>
+        </div>
+        <div
+            id="camera-map"
+            class="camera-map"
+            data-endpoint="{% url 'cameras:map_data' %}"
+            aria-label="Карта расположения камер"
+        ></div>
+        <div class="camera-map-legend" aria-label="Обозначения карты">
+            <span><i class="camera-legend-dot is-active"></i>Активная камера</span>
+            <span><i class="camera-legend-dot is-inactive"></i>Отключённая камера</span>
+            <span><i class="camera-legend-cluster">12</i>Группа камер</span>
+        </div>
+        <p id="camera-map-status" class="camera-map-status" role="status" aria-live="polite">
+            Загружается карта…
+        </p>
+    </section>
+
+    <div class="section-heading camera-list-heading">
+        <div>
+            <h2>Список камер</h2>
+            <p class="text-muted">
+                Всего камер: {{ page_obj.paginator.count }}. На странице: {{ page_obj.object_list|length }}.
+            </p>
+        </div>
     </div>
 
     <div class="camera-grid">
@@ -35,7 +73,10 @@
                         {% endif %}
                     </div>
                     <p class="text-muted">{{ camera.address }}</p>
-                    <p class="camera-meta">{{ camera.get_type_display }} · {{ camera.traffic_lights.count }} светофоров в эталоне</p>
+                    <p class="camera-meta">{{ camera.get_type_display }} · {{ camera.traffic_light_count }} светофоров в эталоне</p>
+                    {% if not camera.has_location %}
+                        <p class="camera-meta camera-location-missing">Местоположение не указано</p>
+                    {% endif %}
                 </div>
 
                 <div class="camera-footer">
@@ -65,4 +106,25 @@
             </div>
         {% endfor %}
     </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+        <nav class="camera-pagination" aria-label="Страницы списка камер">
+            {% if page_obj.has_previous %}
+                <a class="btn-secondary" href="?page={{ page_obj.previous_page_number }}">← Назад</a>
+            {% else %}
+                <span class="btn-secondary is-disabled" aria-disabled="true">← Назад</span>
+            {% endif %}
+            <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+                <a class="btn-secondary" href="?page={{ page_obj.next_page_number }}">Вперёд →</a>
+            {% else %}
+                <span class="btn-secondary is-disabled" aria-disabled="true">Вперёд →</span>
+            {% endif %}
+        </nav>
+    {% endif %}
+{% endblock %}
+
+{% block scripts %}
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="{% static 'js/camera-map.js' %}"></script>
 {% endblock %}

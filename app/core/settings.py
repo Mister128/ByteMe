@@ -148,6 +148,11 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = TL_MAX_UPLOAD_BYTES
 
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 
+# Разрешаем передавать origin в Referer для внешних картографических тайлов.
+# Django 5.2 по умолчанию использует same-origin, из-за чего Referer
+# не отправляется на tile.openstreetmap.org.
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 SESSION_COOKIE_HTTPONLY = True

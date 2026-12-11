@@ -1,6 +1,7 @@
 import base64
 import json
 import logging
+import math
 import uuid
 from pathlib import Path
 
@@ -9,13 +10,26 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import (
+    Avg,
+    Count,
+    F,
+    FloatField,
+    IntegerField,
+    Min,
+    Max,
+    Prefetch,
+    Q,
+    Value,
+)
+from django.db.models.functions import Cast
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from ml_detect.comparator import compare, draw_result
 from ml_detect.detector import detect_reference, load_image, to_jpeg
@@ -98,7 +112,11 @@ def _kind_for_detection(name):
 
 def index(request):
     cameras = Camera.objects.prefetch_related(
-        "traffic_lights",
+        Prefetch(
+            "traffic_lights",
+            queryset=TrafficLight.objects.only("id", "camera_id"),
+            to_attr="listed_traffic_lights",
+        ),
         Prefetch(
             "shots",
             queryset=Shot.objects.order_by("-created_at")[:1],
@@ -106,10 +124,151 @@ def index(request):
         ),
     )
 
-    for camera in cameras:
+    # Не рендерим все камеры сразу: это ограничивает размер HTML и число
+    # карточек даже на установках с большим количеством камер.
+    page_obj = Paginator(cameras, 24).get_page(request.GET.get("page"))
+    for camera in page_obj.object_list:
         camera.latest_shot = camera.recent_shots[0] if camera.recent_shots else None
+        camera.traffic_light_count = len(camera.listed_traffic_lights)
 
-    return render(request, "cameras/index.html", {"cameras": cameras})
+    return render(request, "cameras/index.html", {
+        "page_obj": page_obj,
+        "cameras": page_obj.object_list,
+    })
+
+
+def _parse_map_number(request, key, minimum, maximum):
+    try:
+        value = float(request.GET[key])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError(f"Некорректный параметр карты: {key}.")
+
+    if not math.isfinite(value) or not minimum <= value <= maximum:
+        raise ValueError(f"Параметр карты {key} вне допустимого диапазона.")
+    return value
+
+
+@require_GET
+def map_data(request):
+    """Возвращает сводку или сгруппированные камеры для видимой области карты."""
+    located = Camera.objects.filter(
+        latitude__isnull=False,
+        longitude__isnull=False,
+    )
+
+    if request.GET.get("summary") == "1":
+        bounds = located.aggregate(
+            south=Min("latitude"),
+            north=Max("latitude"),
+            west=Min("longitude"),
+            east=Max("longitude"),
+        )
+        located_count = located.count()
+        unlocated_count = Camera.objects.filter(
+            Q(latitude__isnull=True) | Q(longitude__isnull=True)
+        ).count()
+
+        if located_count:
+            bounds = {key: float(value) for key, value in bounds.items()}
+        else:
+            bounds = None
+
+        return JsonResponse({
+            "located_count": located_count,
+            "unlocated_count": unlocated_count,
+            "bounds": bounds,
+        })
+
+    try:
+        south = _parse_map_number(request, "south", -90, 90)
+        north = _parse_map_number(request, "north", -90, 90)
+        west = _parse_map_number(request, "west", -180, 180)
+        east = _parse_map_number(request, "east", -180, 180)
+        zoom = int(request.GET.get("zoom", 0))
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    if south >= north or west >= east:
+        return JsonResponse({"error": "Некорректные границы области карты."}, status=400)
+
+    # На одну загрузку возвращается не более 24 x 24 элементов. При низком
+    # масштабе это кластеры, при увеличении масштаба они автоматически
+    # распадаются на более мелкие группы и отдельные камеры.
+    grid_columns = 24
+    grid_rows = 24
+    cell_width = max((east - west) / (grid_columns - 0.000001), 0.0000001)
+    cell_height = max((north - south) / (grid_rows - 0.000001), 0.0000001)
+
+    visible = located.filter(
+        latitude__gte=south,
+        latitude__lte=north,
+        longitude__gte=west,
+        longitude__lte=east,
+    )
+
+    groups = list(
+        visible.annotate(
+            _cell_x=Cast(
+                (Cast("longitude", FloatField()) - Value(west)) / Value(cell_width),
+                IntegerField(),
+            ),
+            _cell_y=Cast(
+                (Cast("latitude", FloatField()) - Value(south)) / Value(cell_height),
+                IntegerField(),
+            ),
+        )
+        .values("_cell_x", "_cell_y")
+        .annotate(
+            camera_count=Count("id"),
+            center_latitude=Avg("latitude"),
+            center_longitude=Avg("longitude"),
+            single_camera_id=Min("id"),
+        )
+        .order_by()
+    )
+
+    single_ids = [
+        group["single_camera_id"]
+        for group in groups
+        if group["camera_count"] == 1
+    ]
+    single_cameras = {
+        camera["id"]: camera
+        for camera in Camera.objects.filter(pk__in=single_ids).values(
+            "id", "address", "is_active", "latitude", "longitude",
+        )
+    }
+
+    features = []
+    for group in groups:
+        count = group["camera_count"]
+        latitude = float(group["center_latitude"])
+        longitude = float(group["center_longitude"])
+
+        if count == 1:
+            camera = single_cameras[group["single_camera_id"]]
+            features.append({
+                "kind": "camera",
+                "id": camera["id"],
+                "address": camera["address"],
+                "active": camera["is_active"],
+                "latitude": float(camera["latitude"]),
+                "longitude": float(camera["longitude"]),
+                "detail_url": reverse("cameras:detail", args=[camera["id"]]),
+            })
+        else:
+            features.append({
+                "kind": "cluster",
+                "count": count,
+                "latitude": latitude,
+                "longitude": longitude,
+            })
+
+    return JsonResponse({
+        "features": features,
+        "camera_count": sum(group["camera_count"] for group in groups),
+        "zoom": max(0, min(zoom, 22)),
+    })
 
 
 def create(request):

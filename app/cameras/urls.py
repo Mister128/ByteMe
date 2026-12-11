@@ -6,6 +6,7 @@ app_name = "cameras"
 
 urlpatterns = [
     path("", views.index, name="index"),
+    path("map-data/", views.map_data, name="map_data"),
     path("add/", views.create, name="create"),
     path("<int:pk>/", views.detail, name="detail"),
     path("<int:pk>/edit/", views.edit, name="edit"),
